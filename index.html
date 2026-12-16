@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CipherChat — Encrypted Security Helpdesk Bot &amp; Live MITM Sniffer</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232f81f7'/%3E%3Ctext x='8' y='12' text-anchor='middle' font-size='10' fill='white' font-family='monospace'%3EC%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./assets/styles/main.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-header__brand">
+      <h1>CipherChat</h1>
+      <p>Simulasi Helpdesk Bot Terenkripsi, MITM Sniffer &amp; Evaluasi Kriptanalisis Substitusi Modular</p>
+    </div>
+    <div class="app-header__meta">
+      <span class="meta-chip">Pure ES6 Modules</span>
+      <span class="meta-chip">ASCII-95 Rolling Autokey</span>
+      <span class="meta-chip">Zero Hash / Built-in Crypto</span>
+    </div>
+  </header>
+
+  <main class="workbench-grid">
+    <!-- PANEL 1: USER CLIENT -->
+    <section class="panel" aria-labelledby="panel-client-title">
+      <div class="panel__header">
+        <h2 id="panel-client-title">1. User Client</h2>
+        <span class="panel__subtitle">Pengirim &amp; Dekripsi Balasan</span>
+      </div>
+
+      <div class="control-group">
+        <label class="field-label" for="cipher-select">Algoritma Cipher</label>
+        <select id="cipher-select" class="field-control" data-js="cipher-select">
+          <option value="dynamic-sub" selected>Dynamic Salted Autokey Substitution (mod 95)</option>
+          <option value="vigenere">Vigenère Cipher Klasik (A–Z, mod 26)</option>
+          <option value="caesar">Caesar Cipher Klasik (A–Z, mod 26)</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label class="field-label" for="client-key-input">Client Encryption Key</label>
+        <input
+          id="client-key-input"
+          class="field-control mono"
+          type="text"
+          value="CIPHER-KEY-2026"
+          autocomplete="off"
+          placeholder="Masukkan kunci klien..."
+          data-js="client-key-input"
+        >
+        <p class="validation-msg validation-msg--ok" data-js="client-key-validation" aria-live="polite">
+          Memeriksa kunci...
+        </p>
+      </div>
+
+      <div class="control-group">
+        <div class="label-row">
+          <label class="field-label" for="chat-input">Pesan / Perintah Helpdesk</label>
+          <span class="char-counter" data-js="char-counter">0 / 1000 karakter</span>
+        </div>
+        <textarea
+          id="chat-input"
+          class="field-control chat-textarea"
+          rows="3"
+          maxlength="1000"
+          placeholder="Ketik pesan atau perintah (contoh: /saldo, /simpan PIN-8821 Rp500.000)..."
+          data-js="chat-input"
+        ></textarea>
+        <div class="button-row">
+          <button type="button" class="btn btn--primary" data-js="btn-send">Kirim Terenkripsi</button>
+          <button type="button" class="btn btn--secondary" data-js="btn-sample-5x">Kirim 5x Sampel Trafik</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <span class="field-label">Perintah Cepat Helpdesk</span>
+        <div class="quick-cmd-grid" data-js="quick-cmd-container">
+          <button type="button" class="btn btn--chip" data-command="/help">/help</button>
+          <button type="button" class="btn btn--chip" data-command="/saldo">/saldo</button>
+          <button type="button" class="btn btn--chip" data-command="/tiket #402">/tiket #402</button>
+          <button type="button" class="btn btn--chip" data-command="/simpan PIN-8821 Rp500.000">/simpan PIN-8821 Rp500.000</button>
+          <button type="button" class="btn btn--chip" data-command="/vault">/vault</button>
+          <button type="button" class="btn btn--chip" data-command="/reset">/reset</button>
+        </div>
+      </div>
+
+      <div class="control-group control-group--grow">
+        <span class="field-label">Riwayat Percakapan (Client View)</span>
+        <div class="scroll-box chat-history" data-js="chat-history" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- PANEL 2: LIVE MITM SNIFFER & ATTACK LAB -->
+    <section class="panel" aria-labelledby="panel-sniffer-title">
+      <div class="panel__header">
+        <h2 id="panel-sniffer-title">2. Live MITM Sniffer &amp; Attack Lab</h2>
+        <span class="panel__subtitle">Inspeksi Kanal &amp; Kriptanalisis</span>
+      </div>
+
+      <div class="intercept-bar">
+        <label class="toggle-label">
+          <input type="checkbox" data-js="intercept-toggle">
+          <span>Aktifkan Mode Intercept (Tahan Paket)</span>
+        </label>
+        <span class="sniffer-status" data-js="sniffer-status">PASSIVE — Kanal langsung meneruskan paket</span>
+      </div>
+
+      <div class="control-group">
+        <label class="field-label" for="sniffer-payload-input">Editor Payload Ciphertext (MITM Tampering)</label>
+        <textarea
+          id="sniffer-payload-input"
+          class="field-control mono payload-textarea"
+          rows="3"
+          readonly
+          placeholder="Aktifkan Mode Intercept dan kirim pesan untuk menahan &amp; memodifikasi ciphertext..."
+          data-js="sniffer-payload-input"
+        ></textarea>
+        <div class="button-row">
+          <button type="button" class="btn btn--warning" disabled data-js="btn-tamper-hint">
+            Ubah 1 Karakter Body (Tamper Hint)
+          </button>
+          <button type="button" class="btn btn--primary" disabled data-js="btn-forward-packet">
+            Forward Packet
+          </button>
+          <button type="button" class="btn btn--danger" disabled data-js="btn-replay-packet">
+            Replay Packet
+          </button>
+        </div>
+      </div>
+
+      <div class="leak-alert leak-alert--safe" data-js="sniffer-leak-alert" aria-live="polite">
+        Belum ada payload untuk diinspeksi.
+      </div>
+
+      <div class="control-group">
+        <span class="field-label">Lalu Lintas Paket Tertangkap (Wire Log)</span>
+        <div class="scroll-box sniffer-log" data-js="sniffer-log"></div>
+      </div>
+
+      <div class="lab-subsection">
+        <div class="lab-subsection__header">
+          <h3>Analisis Frekuensi, Entropi &amp; Avalanche</h3>
+          <button type="button" class="btn btn--secondary btn--sm" data-js="btn-run-freq">
+            Hitung Frekuensi Trafik
+          </button>
+        </div>
+        <div class="metrics-grid">
+          <div class="metric-card">
+            <span class="metric-card__label">Shannon Entropy</span>
+            <strong class="metric-card__value mono" data-js="entropy-value">0.000 bit/karakter</strong>
+          </div>
+          <div class="metric-card">
+            <span class="metric-card__label">Avalanche Effect (2 Paket Klien Terakhir)</span>
+            <strong class="metric-card__value mono" data-js="avalanche-value">-- (kirim min. 2 pesan)</strong>
+          </div>
+        </div>
+        <div class="scroll-box freq-chart" data-js="freq-chart-container"></div>
+      </div>
+
+      <div class="lab-subsection">
+        <div class="lab-subsection__header">
+          <h3>Auto Brute Force Caesar (26 Shift)</h3>
+          <button type="button" class="btn btn--secondary btn--sm" data-js="btn-run-bruteforce">
+            Jalankan Brute Force
+          </button>
+        </div>
+        <div class="scroll-box bruteforce-output" data-js="bruteforce-output"></div>
+      </div>
+    </section>
+
+    <!-- PANEL 3: SECURITY BOT & ENCRYPTED STORAGE -->
+    <section class="panel" aria-labelledby="panel-bot-title">
+      <div class="panel__header">
+        <h2 id="panel-bot-title">3. Security Bot &amp; Encrypted Storage</h2>
+        <span class="panel__subtitle">Verifikasi Integritas &amp; Persistensi</span>
+      </div>
+
+      <div class="control-group">
+        <label class="field-label" for="bot-key-input">Bot Decryption Key</label>
+        <div class="input-with-action">
+          <input
+            id="bot-key-input"
+            class="field-control mono"
+            type="text"
+            value="CIPHER-KEY-2026"
+            autocomplete="off"
+            placeholder="Masukkan kunci Bot..."
+            data-js="bot-key-input"
+          >
+          <button type="button" class="btn btn--secondary" data-js="btn-sync-keys">
+            Samakan Kunci
+          </button>
+        </div>
+      </div>
+
+      <div class="security-status-box">
+        <span class="field-label">Status Verifikasi Terakhir</span>
+        <span class="security-badge security-badge--idle" data-js="bot-security-badge">IDLE</span>
+      </div>
+
+      <div class="control-group">
+        <span class="field-label">Log Verifikasi &amp; Audit Integrity Guard</span>
+        <div class="scroll-box bot-log" data-js="bot-log" aria-live="polite"></div>
+      </div>
+
+      <div class="lab-subsection">
+        <div class="lab-subsection__header">
+          <h3>Encrypted Storage (localStorage &amp; JSON)</h3>
+          <button type="button" class="btn btn--secondary btn--sm" data-js="btn-inspect-storage">
+            Inspeksi Storage
+          </button>
+        </div>
+        <div class="button-row">
+          <button type="button" class="btn btn--secondary btn--sm" data-js="btn-export-json">
+            Export JSON
+          </button>
+          <button type="button" class="btn btn--secondary btn--sm" data-js="btn-import-json">
+            Import JSON
+          </button>
+          <button type="button" class="btn btn--danger btn--sm" data-js="btn-clear-storage">
+            Hapus Storage
+          </button>
+          <input
+            type="file"
+            accept="application/json,.json"
+            hidden
+            data-js="import-file-input"
+          >
+        </div>
+        <pre class="scroll-box storage-preview mono" data-js="storage-preview">Storage siap. Klik "Inspeksi Storage" untuk melihat isi mentah JSON terenkripsi.</pre>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
