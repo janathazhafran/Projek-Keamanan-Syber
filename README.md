@@ -26,11 +26,7 @@ Projek-Keamanan-Syber/
 ├── README.md                         # Dokumentasi proyek, akun demo & pembagian presentasi
 ├── assets/
 │   └── styles/
-│       └── main.css                  # Desain Light Editorial + aturan @media print sertifikat
-├── doc/
-│   ├── LAPORAN_VERISEAL.md           # Laporan akademik lengkap (Markdown standar)
-│   ├── LAPORAN_VERISEAL.docx         # Ekspor laporan siap cetak untuk Microsoft Word
-│   └── UI_MERGE_CONTRACT.md          # Daftar 14 data-js baru & CSS print untuk merge tim UI
+│       └── main.css                  # Desain Porcelain Claymorphism + aturan @media print sertifikat
 └── src/
     ├── main.js                       # Entry point & koordinasi antar-view (null-safe addendum)
     ├── crypto/                       # PURE FUNCTIONS (0% DOM/window/storage)
