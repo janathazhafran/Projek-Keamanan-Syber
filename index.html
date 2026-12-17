@@ -1,18 +1,30 @@
 <!DOCTYPE html>
 <html lang="id">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VeriSeal — Sistem Verifikasi Keaslian Barang Mewah</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Crect width='24' height='24' rx='6' fill='%2318181B'/%3E%3Cpath d='M7 12.5L10.2 15.5L17 8.5' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="icon"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Crect width='24' height='24' rx='7' fill='%2323252c'/%3E%3Cpath d='M7 12.5L10.2 15.5L17 8.5' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./assets/styles/main.css">
 </head>
+
 <body class="app-body">
   <!-- HEADER NAVIGASI GLOBAL (TAMPIL SETELAH LOGIN) -->
   <header class="global-header is-hidden" data-js="global-header">
     <div class="global-header__inner">
       <div class="global-header__left">
-        <span class="brand-title">VeriSeal</span>
+        <span class="brand-mark brand-mark--sm" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+            stroke-linejoin="round">
+            <path d="M12 3l7 3v5.5c0 4.5-3 8.4-7 9.5-4-1.1-7-5-7-9.5V6l7-3z" />
+            <path d="M8.5 12.2l2.3 2.3 4.7-4.8" />
+          </svg>
+        </span>
+        <span class="brand-title">
+          <span class="word-stagger" style="--w:0">VeriSeal</span>
+        </span>
         <span class="status-badge status-badge--info" data-js="header-role-badge">Peran</span>
       </div>
       <div class="global-header__right">
@@ -29,35 +41,42 @@
     <section class="login-screen" data-js="view-login" aria-labelledby="login-heading">
       <div class="login-card">
         <div class="login-card__head">
-          <h1 id="login-heading" class="login-title">VeriSeal</h1>
+          <div class="login-brand-row">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M12 3l7 3v5.5c0 4.5-3 8.4-7 9.5-4-1.1-7-5-7-9.5V6l7-3z" />
+                <path d="M8.5 12.2l2.3 2.3 4.7-4.8" />
+              </svg>
+            </span>
+            <h1 id="login-heading" class="login-title">
+              <span class="word-stagger" style="--w:0">VeriSeal</span>
+            </h1>
+          </div>
           <p class="login-subtitle">
-            Sistem registrasi &amp; verifikasi keaslian produk berbasis substitusi modular.
+            <span class="word-stagger" style="--w:1">Sistem</span>
+            <span class="word-stagger" style="--w:2">registrasi</span>
+            <span class="word-stagger" style="--w:3">&amp;</span>
+            <span class="word-stagger" style="--w:4">verifikasi</span>
+            <span class="word-stagger" style="--w:5">keaslian</span>
+            <span class="word-stagger" style="--w:6">produk</span>
+            <span class="word-stagger" style="--w:7">berbasis</span>
+            <span class="word-stagger" style="--w:8">substitusi</span>
+            <span class="word-stagger" style="--w:9">modular.</span>
           </p>
         </div>
 
         <form class="form-stack" data-js="login-form" novalidate>
           <div class="field-group">
             <label class="field-label" for="login-username">Username</label>
-            <input
-              id="login-username"
-              class="field-input"
-              type="text"
-              autocomplete="username"
-              placeholder="admin atau pembeli"
-              data-js="login-username"
-            >
+            <input id="login-username" class="field-input" type="text" autocomplete="username"
+              placeholder="admin atau pembeli" data-js="login-username">
           </div>
 
           <div class="field-group">
             <label class="field-label" for="login-password">Password</label>
-            <input
-              id="login-password"
-              class="field-input"
-              type="password"
-              autocomplete="current-password"
-              placeholder="Masukkan kata sandi"
-              data-js="login-password"
-            >
+            <input id="login-password" class="field-input" type="password" autocomplete="current-password"
+              placeholder="Masukkan kata sandi" data-js="login-password">
           </div>
 
           <p class="validation-msg validation-msg--error is-hidden" data-js="login-error" aria-live="polite"></p>
@@ -69,7 +88,7 @@
           <span class="demo-accounts-label">Akun Demo Cepat</span>
           <div class="demo-accounts-actions">
             <button type="button" class="btn btn--secondary btn--sm" data-js="btn-fill-admin">
-              Isi Akun Admin Pabrik
+              Isi Akun Admin
             </button>
             <button type="button" class="btn btn--secondary btn--sm" data-js="btn-fill-buyer">
               Isi Akun Pembeli
@@ -81,21 +100,54 @@
     </section>
 
     <!-- VIEW 2: WORKSPACE ADMIN PABRIK -->
-    <section class="workspace-container is-hidden" data-js="view-admin" aria-label="Workspace Admin Pabrik">
+    <section class="workspace-container is-hidden" data-js="view-admin" aria-label="Workspace Admin ">
       <div class="workspace-topbar">
         <div>
-          <h1 class="page-title">Workspace Admin Pabrik</h1>
-          <p class="page-subtitle">Pendaftaran tag keaslian produk, manajemen katalog klaim, dan lab uji kriptanalisis.</p>
+          <h1 class="page-title">
+            <span class="word-stagger" style="--w:0">Workspace</span>
+            <span class="word-stagger" style="--w:1">Admin</span>
+
+          </h1>
+          <p class="page-subtitle">
+            <span class="word-stagger" style="--w:3">Pendaftaran</span>
+            <span class="word-stagger" style="--w:4">tag</span>
+            <span class="word-stagger" style="--w:5">keaslian</span>
+            <span class="word-stagger" style="--w:6">produk,</span>
+            <span class="word-stagger" style="--w:7">manajemen</span>
+            <span class="word-stagger" style="--w:8">katalog</span>
+            <span class="word-stagger" style="--w:9">klaim,</span>
+            <span class="word-stagger" style="--w:10">dan</span>
+            <span class="word-stagger" style="--w:11">lab</span>
+            <span class="word-stagger" style="--w:12">uji</span>
+            <span class="word-stagger" style="--w:13">kriptanalisis.</span>
+          </p>
         </div>
         <nav class="tab-nav" aria-label="Navigasi Admin">
           <button type="button" class="tab-btn is-active" data-js="tab-btn-generator">
-            Tambah Produk &amp; Generator Kode
+            <span class="tab-num" aria-hidden="true">
+              <span class="roll-digit"><span class="roll-digit__track"
+                  style="--roll-steps:0"><span>0</span></span></span><span class="roll-digit"><span
+                  class="roll-digit__track" style="--roll-steps:1"><span>0</span><span>1</span></span></span>
+            </span>
+            <span>Tambah Produk &amp; Generator Kode</span>
           </button>
           <button type="button" class="tab-btn" data-js="tab-btn-catalog">
-            Katalog &amp; Status Klaim
+            <span class="tab-num" aria-hidden="true">
+              <span class="roll-digit"><span class="roll-digit__track"
+                  style="--roll-steps:0"><span>0</span></span></span><span class="roll-digit"><span
+                  class="roll-digit__track"
+                  style="--roll-steps:2"><span>0</span><span>1</span><span>2</span></span></span>
+            </span>
+            <span>Katalog &amp; Status Klaim</span>
           </button>
           <button type="button" class="tab-btn" data-js="tab-btn-lab">
-            Lab Uji Serangan
+            <span class="tab-num" aria-hidden="true">
+              <span class="roll-digit"><span class="roll-digit__track"
+                  style="--roll-steps:0"><span>0</span></span></span><span class="roll-digit"><span
+                  class="roll-digit__track"
+                  style="--roll-steps:3"><span>0</span><span>1</span><span>2</span><span>3</span></span></span>
+            </span>
+            <span>Lab Uji Serangan</span>
           </button>
         </nav>
       </div>
@@ -104,7 +156,7 @@
       <div class="tab-panel" data-js="tab-panel-generator">
         <div class="two-col-grid">
           <!-- Kolom Kiri: Form Produk & Kunci -->
-          <div class="surface-card">
+          <div class="surface-card" style="--card-i:0">
             <div class="card-header">
               <h2>Detail Produk &amp; Pengaturan Cipher</h2>
               <p class="helper-note">Pilih preset atau isi manual data produk dan kunci merek.</p>
@@ -128,14 +180,8 @@
             <div class="form-grid-2">
               <div class="field-group field-span-2">
                 <label class="field-label" for="product-name-input">Nama Produk</label>
-                <input
-                  id="product-name-input"
-                  class="field-input"
-                  type="text"
-                  value="Air Jordan 1 Retro High OG"
-                  placeholder="Contoh: Tas Hermes Birkin 25"
-                  data-js="product-name-input"
-                >
+                <input id="product-name-input" class="field-input" type="text" value="Air Jordan 1 Retro High OG"
+                  placeholder="Contoh: Tas Hermes Birkin 25" data-js="product-name-input">
               </div>
 
               <div class="field-group">
@@ -150,42 +196,25 @@
 
               <div class="field-group">
                 <label class="field-label" for="product-serial-input">Nomor Seri</label>
-                <input
-                  id="product-serial-input"
-                  class="field-input mono"
-                  type="text"
-                  value="AJ1-2026-001"
-                  placeholder="AJ1-2026-001"
-                  data-js="product-serial-input"
-                >
+                <input id="product-serial-input" class="field-input mono" type="text" value="AJ1-2026-001"
+                  placeholder="AJ1-2026-001" data-js="product-serial-input">
               </div>
 
               <div class="field-group">
                 <label class="field-label" for="product-batch-input">Batch Produksi</label>
-                <input
-                  id="product-batch-input"
-                  class="field-input mono"
-                  type="text"
-                  value="BATCH-01A"
-                  placeholder="BATCH-01A"
-                  data-js="product-batch-input"
-                >
+                <input id="product-batch-input" class="field-input mono" type="text" value="BATCH-01A"
+                  placeholder="BATCH-01A" data-js="product-batch-input">
               </div>
 
               <div class="field-group">
                 <label class="field-label" for="product-price-input">Harga Resmi</label>
-                <input
-                  id="product-price-input"
-                  class="field-input mono"
-                  type="text"
-                  value="Rp3.250.000"
-                  placeholder="Rp3.250.000"
-                  data-js="product-price-input"
-                >
+                <input id="product-price-input" class="field-input mono" type="text" value="Rp3.250.000"
+                  placeholder="Rp3.250.000" data-js="product-price-input">
               </div>
             </div>
 
-            <p class="validation-msg validation-msg--ok is-hidden" data-js="product-form-validation" aria-live="polite"></p>
+            <p class="validation-msg validation-msg--ok is-hidden" data-js="product-form-validation" aria-live="polite">
+            </p>
 
             <hr class="divider">
 
@@ -201,15 +230,8 @@
             <div class="field-group">
               <label class="field-label" for="admin-key-input">Brand Master Key</label>
               <div class="inline-control">
-                <input
-                  id="admin-key-input"
-                  class="field-input mono"
-                  type="text"
-                  value="VSEAL-MASTER-2026"
-                  autocomplete="off"
-                  placeholder="Masukkan kunci merek..."
-                  data-js="admin-key-input"
-                >
+                <input id="admin-key-input" class="field-input mono" type="text" value="VSEAL-MASTER-2026"
+                  autocomplete="off" placeholder="Masukkan kunci merek..." data-js="admin-key-input">
                 <button type="button" class="btn btn--secondary" data-js="btn-save-key">
                   Simpan Kunci
                 </button>
@@ -230,7 +252,7 @@
           </div>
 
           <!-- Kolom Kanan: Kartu Tag Produk -->
-          <div class="surface-card">
+          <div class="surface-card" style="--card-i:1">
             <div class="card-header">
               <h2>Kartu Tag Produk</h2>
               <p class="helper-note">Kode tag QR teks padat siap ditempel di Portal Pembeli.</p>
@@ -264,7 +286,7 @@
       <!-- TAB 2: KATALOG & ENCRYPTED STORAGE -->
       <div class="tab-panel is-hidden" data-js="tab-panel-catalog">
         <div class="stack-gap">
-          <div class="surface-card">
+          <div class="surface-card" style="--card-i:0">
             <div class="inline-between">
               <div>
                 <h2>Katalog Produk Terdaftar</h2>
@@ -290,7 +312,7 @@
             </div>
           </div>
 
-          <div class="surface-card">
+          <div class="surface-card" style="--card-i:1">
             <div class="inline-between">
               <div>
                 <h2>Encrypted Storage Inspector</h2>
@@ -312,7 +334,8 @@
                 <input type="file" accept="application/json,.json" hidden data-js="import-file-input">
               </div>
             </div>
-            <pre class="storage-preview mono" data-js="storage-preview">Klik "Lihat Storage" untuk melihat isi mentah JSON tersimpan.</pre>
+            <pre class="storage-preview mono"
+              data-js="storage-preview">Klik "Lihat Storage" untuk melihat isi mentah JSON tersimpan.</pre>
           </div>
         </div>
       </div>
@@ -326,7 +349,7 @@
 
           <div class="two-col-grid">
             <!-- Analisis Frekuensi & Entropi -->
-            <div class="surface-card">
+            <div class="surface-card" style="--card-i:0">
               <div class="inline-between">
                 <div>
                   <h2>Analisis Frekuensi &amp; Entropi</h2>
@@ -352,7 +375,7 @@
             </div>
 
             <!-- Caesar Brute Force Simulator -->
-            <div class="surface-card">
+            <div class="surface-card" style="--card-i:1">
               <div class="inline-between">
                 <div>
                   <h2>Caesar Brute Force Simulator (26 Shift)</h2>
@@ -368,11 +391,12 @@
           </div>
 
           <!-- Simulasi Tampering & Integrity Guard -->
-          <div class="surface-card">
+          <div class="surface-card" style="--card-i:2">
             <div class="inline-between">
               <div>
                 <h2>Simulasi Tampering, Invalid Key &amp; Replay</h2>
-                <p class="helper-note">Muat kode terakhir, ubah 1 karakter pada bagian body, lalu uji respons Integrity Guard.</p>
+                <p class="helper-note">Muat kode terakhir, ubah 1 karakter pada bagian body, lalu uji respons Integrity
+                  Guard.</p>
               </div>
               <button type="button" class="btn btn--secondary btn--sm" data-js="btn-lab-load-latest">
                 Muat Kode Terakhir
@@ -381,26 +405,15 @@
 
             <div class="field-group">
               <label class="field-label" for="lab-tamper-input">Kode Target Uji Serangan</label>
-              <textarea
-                id="lab-tamper-input"
-                class="field-input mono code-textarea"
-                rows="3"
-                placeholder="Tempel atau muat kode tag produk untuk diuji..."
-                data-js="lab-tamper-input"
-              ></textarea>
+              <textarea id="lab-tamper-input" class="field-input mono code-textarea" rows="3"
+                placeholder="Tempel atau muat kode tag produk untuk diuji..." data-js="lab-tamper-input"></textarea>
             </div>
 
             <div class="form-grid-2">
               <div class="field-group">
                 <label class="field-label" for="lab-test-key-input">Kunci Verifier Uji</label>
-                <input
-                  id="lab-test-key-input"
-                  class="field-input mono"
-                  type="text"
-                  value="VSEAL-MASTER-2026"
-                  autocomplete="off"
-                  data-js="lab-test-key-input"
-                >
+                <input id="lab-test-key-input" class="field-input mono" type="text" value="VSEAL-MASTER-2026"
+                  autocomplete="off" data-js="lab-test-key-input">
               </div>
               <div class="field-group lab-action-align">
                 <span class="field-label">Aksi Uji Mutasi &amp; Verifikasi</span>
@@ -428,22 +441,37 @@
     <section class="buyer-screen is-hidden" data-js="view-buyer" aria-labelledby="buyer-heading">
       <div class="buyer-container">
         <div class="buyer-intro">
-          <h1 id="buyer-heading" class="page-title">Portal Verifikasi Keaslian Produk</h1>
+          <h1 id="buyer-heading" class="page-title">
+            <span class="word-stagger" style="--w:0">Portal</span>
+            <span class="word-stagger" style="--w:1">Verifikasi</span>
+            <span class="word-stagger" style="--w:2">Keaslian</span>
+            <span class="word-stagger" style="--w:3">Produk</span>
+          </h1>
           <p class="page-subtitle">
-            Tempelkan kode label tag produk yang tertera pada kemasan untuk memeriksa keaslian dan status klaim.
+            <span class="word-stagger" style="--w:4">Tempelkan</span>
+            <span class="word-stagger" style="--w:5">kode</span>
+            <span class="word-stagger" style="--w:6">label</span>
+            <span class="word-stagger" style="--w:7">tag</span>
+            <span class="word-stagger" style="--w:8">produk</span>
+            <span class="word-stagger" style="--w:9">yang</span>
+            <span class="word-stagger" style="--w:10">tertera</span>
+            <span class="word-stagger" style="--w:11">pada</span>
+            <span class="word-stagger" style="--w:12">kemasan</span>
+            <span class="word-stagger" style="--w:13">untuk</span>
+            <span class="word-stagger" style="--w:14">memeriksa</span>
+            <span class="word-stagger" style="--w:15">keaslian</span>
+            <span class="word-stagger" style="--w:16">dan</span>
+            <span class="word-stagger" style="--w:17">status</span>
+            <span class="word-stagger" style="--w:18">klaim.</span>
           </p>
         </div>
 
-        <div class="surface-card">
+        <div class="surface-card" style="--card-i:0">
           <div class="field-group">
             <label class="field-label" for="buyer-code-input">Kode Label Tag QR</label>
-            <textarea
-              id="buyer-code-input"
-              class="field-input mono code-textarea"
-              rows="4"
+            <textarea id="buyer-code-input" class="field-input mono code-textarea" rows="4"
               placeholder="Tempel kode lengkap di sini (contoh: DYN::..., VIG::..., atau CSR::...)"
-              data-js="buyer-code-input"
-            ></textarea>
+              data-js="buyer-code-input"></textarea>
           </div>
 
           <div class="button-row">
@@ -457,19 +485,16 @@
 
           <details class="verifier-details">
             <summary class="verifier-details__summary">
-              Opsi Uji Kunci Verifier (Demo Invalid Key)
+              <span>Opsi Uji Kunci Verifier (Demo Invalid Key)</span>
+              <span class="accordion-chevron" aria-hidden="true">▾</span>
             </summary>
             <div class="verifier-details__body">
               <p class="helper-note">
-                Secara default menggunakan Brand Master Key resmi dari pabrik. Ubah sementara hanya untuk simulasi kesalahan kunci (INVALID_KEY).
+                Secara default menggunakan Brand Master Key resmi dari pabrik. Ubah sementara hanya untuk simulasi
+                kesalahan kunci (INVALID_KEY).
               </p>
               <div class="inline-control">
-                <input
-                  class="field-input mono"
-                  type="text"
-                  autocomplete="off"
-                  data-js="buyer-key-input"
-                >
+                <input class="field-input mono" type="text" autocomplete="off" data-js="buyer-key-input">
                 <button type="button" class="btn btn--secondary btn--sm" data-js="btn-buyer-reset-key">
                   Kembalikan ke Kunci Pabrik
                 </button>
@@ -479,7 +504,8 @@
         </div>
 
         <!-- Kartu Sertifikat Hasil Verifikasi -->
-        <article class="certificate-card certificate-card--idle" data-js="buyer-cert-card" aria-live="polite">
+        <article class="certificate-card certificate-card--idle" style="--card-i:1" data-js="buyer-cert-card"
+          aria-live="polite">
           <div class="certificate-card__top">
             <span class="status-badge status-badge--neutral" data-js="buyer-cert-badge">MENUNGGU KODE</span>
             <h2 class="certificate-title" data-js="buyer-cert-title">Siap Memverifikasi Produk</h2>
@@ -492,7 +518,7 @@
         </article>
 
         <!-- Riwayat Pengecekan -->
-        <div class="surface-card">
+        <div class="surface-card" style="--card-i:2">
           <h2>Riwayat Pengecekan Sesi Ini</h2>
           <div class="history-list" data-js="buyer-history-list"></div>
         </div>
@@ -502,4 +528,5 @@
 
   <script type="module" src="./src/main.js"></script>
 </body>
+
 </html>
