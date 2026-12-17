@@ -15,8 +15,10 @@ import {
 import {
   addProductToBuyerCollection,
   appendCatalogLifecycleEvent,
+  buildBuyerMarketplaceListings,
   computeAdminStats,
   createBatchProductRecords,
+  createMarketplaceSimulationExtras,
   createProductTagRecord,
   createSecurityIncident,
   filterCatalogProducts,
@@ -61,6 +63,8 @@ import {
   renderBuyerCertificate,
   renderBuyerCollections,
   renderBuyerHistory,
+  renderBuyerMarketplace,
+  renderBuyerProductDetail,
   renderCatalogTable,
   renderFrequencyChart,
   renderGeneratedTagCard,
@@ -101,7 +105,12 @@ function initializeVeriSealApp() {
     lastBruteForceAlgorithm: CIPHER_MODES.CAESAR,
     lastBuyerVerifyResult: null,
     lastIncidentId: null,
-    lastLabVerifyResult: null
+    lastLabVerifyResult: null,
+    marketplaceExtrasKey: registry.activeBrandKey,
+    marketplaceExtras: createMarketplaceSimulationExtras(registry.activeBrandKey),
+    selectedShopListingId: "",
+    activeDetailListing: null,
+    lastCopiedListing: null
   };
 
   function persistAllState() {
@@ -237,7 +246,46 @@ function initializeVeriSealApp() {
     );
   }
 
+  function getActiveMarketplaceListings(applyFilter = true) {
+    if (uiState.marketplaceExtrasKey !== registry.activeBrandKey) {
+      uiState.marketplaceExtrasKey = registry.activeBrandKey;
+      uiState.marketplaceExtras = createMarketplaceSimulationExtras(registry.activeBrandKey);
+    }
+    const category =
+      applyFilter && elements.buyerShopCategoryFilter
+        ? elements.buyerShopCategoryFilter.value
+        : "ALL";
+    return buildBuyerMarketplaceListings(registry.products, uiState.marketplaceExtras, category);
+  }
+
+  function getDetailModalTargets() {
+    return {
+      modal: elements.buyerDetailModal,
+      img: elements.buyerDetailImg,
+      category: elements.buyerDetailCategory,
+      storeBadge: elements.buyerDetailStoreBadge,
+      title: elements.buyerDetailTitle,
+      storeMeta: elements.buyerDetailStoreMeta,
+      price: elements.buyerDetailPrice,
+      priceStrike: elements.buyerDetailPriceStrike,
+      desc: elements.buyerDetailDesc,
+      tagCode: elements.buyerDetailTagCode,
+      copyFeedback: elements.detailCopyFeedback
+    };
+  }
+
+  function closeBuyerDetailModal() {
+    uiState.activeDetailListing = null;
+    renderBuyerProductDetail(getDetailModalTargets(), null);
+  }
+
   function renderBuyerViews() {
+    renderBuyerMarketplace(
+      elements.buyerShopGrid,
+      getActiveMarketplaceListings(true),
+      uiState.selectedShopListingId
+    );
+    renderBuyerProductDetail(getDetailModalTargets(), uiState.activeDetailListing);
     renderBuyerCertificate(
       {
         card: elements.buyerCertCard,
@@ -634,7 +682,13 @@ function initializeVeriSealApp() {
     });
 
     if (elements.sellerStoreInput) {
-      elements.sellerStoreInput.value = "";
+      const matchedSource =
+        uiState.lastIncidentId &&
+        uiState.lastCopiedListing &&
+        uiState.lastCopiedListing.tagCode === String(rawCode ?? "").trim()
+          ? uiState.lastCopiedListing.storeName
+          : "";
+      elements.sellerStoreInput.value = matchedSource;
     }
     if (elements.sellerNoteInput) {
       elements.sellerNoteInput.value = "";
@@ -775,6 +829,9 @@ function initializeVeriSealApp() {
     uiState.lastLabVerifyResult = null;
     uiState.lastBuyerVerifyResult = null;
     uiState.lastIncidentId = null;
+    uiState.marketplaceExtrasKey = registry.activeBrandKey;
+    uiState.marketplaceExtras = createMarketplaceSimulationExtras(registry.activeBrandKey);
+    uiState.selectedShopListingId = "";
 
     elements.labTamperInput.value = uiState.lastGeneratedRecord?.code || "";
     elements.buyerCodeInput.value = "";
@@ -830,6 +887,9 @@ function initializeVeriSealApp() {
     uiState.session = null;
     uiState.lastBuyerVerifyResult = null;
     uiState.lastIncidentId = null;
+    uiState.selectedShopListingId = "";
+    uiState.activeDetailListing = null;
+    uiState.lastCopiedListing = null;
     switchActiveRoleView();
   });
 
@@ -922,12 +982,69 @@ function initializeVeriSealApp() {
   bindEvent(elements.btnLabTamper47, "click", () => handleLabTamper(47));
   bindEvent(elements.btnLabVerify, "click", handleLabRunVerify);
 
-  // Event Binding: Buyer Portal (Verify, Seller Report, Print Certificate)
+  // Event Binding: Buyer Portal (E-Commerce Storefront, Detail Modal, Verify, Seller Report, Print)
+  bindEvent(elements.buyerShopCategoryFilter, "change", renderBuyerViews);
+
+  bindEvent(elements.buyerShopGrid, "click", (event) => {
+    const detailBtn = event.target.closest("button[data-shop-detail-id]");
+    if (!detailBtn) {
+      return;
+    }
+
+    const listingId = detailBtn.getAttribute("data-shop-detail-id") || "";
+    const listing = getActiveMarketplaceListings(false).find(
+      (entry) => entry.listingId === listingId
+    );
+    if (!listing) {
+      return;
+    }
+
+    uiState.selectedShopListingId = listing.listingId;
+    uiState.activeDetailListing = listing;
+    renderBuyerViews();
+  });
+
+  bindEvent(elements.buyerDetailClose, "click", closeBuyerDetailModal);
+  bindEvent(elements.buyerDetailModal, "click", (event) => {
+    if (event.target === elements.buyerDetailModal) {
+      closeBuyerDetailModal();
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && uiState.activeDetailListing) {
+      closeBuyerDetailModal();
+    }
+  });
+
+  bindEvent(elements.btnCopyDetailTag, "click", async () => {
+    const activeListing = uiState.activeDetailListing;
+    if (!activeListing || !activeListing.tagCode) {
+      return;
+    }
+
+    await copyTextWithFeedback(activeListing.tagCode, null);
+    uiState.lastCopiedListing = activeListing;
+
+    if (elements.detailCopyFeedback) {
+      elements.detailCopyFeedback.textContent =
+        "Kode produk berhasil disalin! Tutup detail lalu tempel di kolom 'Kode Label Tag QR' untuk cek keaslian.";
+    }
+    if (elements.buyerShopStatusNote) {
+      elements.buyerShopStatusNote.textContent = `Kode dari "${activeListing.storeName}" (${activeListing.title}) disalin. Tempel di kolom verifikasi di bawah untuk mengecek keasliannya.`;
+    }
+  });
+
   bindEvent(elements.btnVerifyCode, "click", handleBuyerVerify);
   bindEvent(elements.btnClearBuyer, "click", () => {
     elements.buyerCodeInput.value = "";
     uiState.lastBuyerVerifyResult = null;
     uiState.lastIncidentId = null;
+    uiState.selectedShopListingId = "";
+    uiState.lastCopiedListing = null;
+    if (elements.buyerShopStatusNote) {
+      elements.buyerShopStatusNote.textContent =
+        "Klik \"Lihat Detail Produk\" pada etalase untuk melihat deskripsi & menyalin kode produk.";
+    }
     if (elements.sellerReportFeedback) {
       elements.sellerReportFeedback.textContent = "";
     }

@@ -705,6 +705,212 @@ export function renderBuyerCollections(container, items) {
   container.replaceChildren(fragment);
 }
 
+/**
+ * Merender daftar produk simulasi e-commerce pada Portal Pembeli secara null-safe dan bebas XSS.
+ *
+ * @param {HTMLElement|null} container Elemen `[data-js="buyer-shop-grid"]`.
+ * @param {object[]} listings Daftar produk hasil `buildBuyerMarketplaceListings`.
+ * @param {string} [selectedListingId=""] ID listing yang terakhir dipilih pembeli.
+ */
+export function renderBuyerMarketplace(container, listings, selectedListingId = "") {
+  if (!container) {
+    return;
+  }
+
+  if (!listings || listings.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty-placeholder";
+    empty.textContent = "Tidak ada produk pada kategori ini.";
+    container.replaceChildren(empty);
+    return;
+  }
+
+  const fragment = document.createDocumentFragment();
+
+  for (const item of listings) {
+    const card = document.createElement("article");
+    card.className =
+      item.listingId === selectedListingId ? "shop-card shop-card--selected" : "shop-card";
+
+    const visual = document.createElement("div");
+    visual.className = "shop-card__visual";
+
+    const mediaBox = document.createElement("div");
+    mediaBox.className = "shop-card__media";
+
+    if (item.imageUrl) {
+      const img = document.createElement("img");
+      img.className = "shop-card__img";
+      img.src = item.imageUrl;
+      img.alt = item.title;
+      img.loading = "lazy";
+      img.addEventListener("error", () => {
+        const fallback = document.createElement("span");
+        fallback.className = "shop-card__icon";
+        fallback.setAttribute("aria-hidden", "true");
+        fallback.appendChild(createCategorySvgIcon(item.category));
+        mediaBox.replaceChildren(fallback);
+      });
+      mediaBox.appendChild(img);
+    } else {
+      const iconWrap = document.createElement("span");
+      iconWrap.className = "shop-card__icon";
+      iconWrap.setAttribute("aria-hidden", "true");
+      iconWrap.appendChild(createCategorySvgIcon(item.category));
+      mediaBox.appendChild(iconWrap);
+    }
+
+    const badgeGroup = document.createElement("div");
+    badgeGroup.className = "shop-card__badges";
+
+    const catPill = document.createElement("span");
+    catPill.className = "status-badge status-badge--neutral";
+    catPill.textContent = item.category;
+
+    const storeBadge = document.createElement("span");
+    storeBadge.className = `status-badge status-badge--${item.badgeTone || "info"}`;
+    storeBadge.textContent = item.storeBadge;
+
+    badgeGroup.append(catPill, storeBadge);
+    visual.append(mediaBox, badgeGroup);
+
+    const body = document.createElement("div");
+    body.className = "shop-card__body";
+
+    const title = document.createElement("h3");
+    title.className = "shop-card__title";
+    title.textContent = item.title;
+
+    const storeMeta = document.createElement("p");
+    storeMeta.className = "shop-card__store";
+    storeMeta.textContent = `${item.storeName} · ★ ${item.rating} · ${item.soldLabel}`;
+
+    const priceRow = document.createElement("div");
+    priceRow.className = "shop-card__price-row";
+
+    const price = document.createElement("strong");
+    price.className = "shop-card__price mono";
+    price.textContent = item.displayPrice;
+    priceRow.appendChild(price);
+
+    if (item.originalPrice) {
+      const strike = document.createElement("span");
+      strike.className = "shop-price-strike mono";
+      strike.textContent = item.originalPrice;
+      priceRow.appendChild(strike);
+    }
+
+    const desc = document.createElement("p");
+    desc.className = "shop-card__desc";
+    desc.textContent = item.description;
+
+    body.append(title, storeMeta, priceRow, desc);
+
+    const actions = document.createElement("div");
+    actions.className = "shop-card__actions";
+
+    const detailBtn = document.createElement("button");
+    detailBtn.type = "button";
+    detailBtn.className = "btn btn--primary btn--sm";
+    detailBtn.setAttribute("data-shop-detail-id", item.listingId);
+    detailBtn.textContent = "Lihat Detail Produk";
+
+    actions.appendChild(detailBtn);
+
+    card.append(visual, body, actions);
+    fragment.appendChild(card);
+  }
+
+  container.replaceChildren(fragment);
+}
+
+/**
+ * Merender isi modal Detail Produk e-commerce beserta kode produk pada deskripsi untuk disalin pembeli.
+ *
+ * @param {object} targets Referensi elemen modal detail produk.
+ * @param {object|null} listing Data listing terpilih atau null untuk menutup modal.
+ */
+export function renderBuyerProductDetail(targets, listing) {
+  if (!targets.modal) {
+    return;
+  }
+
+  if (!listing) {
+    targets.modal.classList.add("is-hidden");
+    return;
+  }
+
+  if (targets.img) {
+    targets.img.src = listing.imageUrl || "";
+    targets.img.alt = listing.title || "Produk";
+  }
+  if (targets.category) {
+    targets.category.textContent = listing.category;
+  }
+  if (targets.storeBadge) {
+    targets.storeBadge.className = `status-badge status-badge--${listing.badgeTone || "info"}`;
+    targets.storeBadge.textContent = listing.storeBadge;
+  }
+  if (targets.title) {
+    targets.title.textContent = listing.title;
+  }
+  if (targets.storeMeta) {
+    targets.storeMeta.textContent = `Toko: ${listing.storeName} · ★ ${listing.rating} · ${listing.soldLabel}`;
+  }
+  if (targets.price) {
+    targets.price.textContent = listing.displayPrice;
+  }
+  if (targets.priceStrike) {
+    if (listing.originalPrice) {
+      targets.priceStrike.textContent = listing.originalPrice;
+      targets.priceStrike.classList.remove("is-hidden");
+    } else {
+      targets.priceStrike.textContent = "";
+      targets.priceStrike.classList.add("is-hidden");
+    }
+  }
+  if (targets.desc) {
+    targets.desc.textContent = listing.description;
+  }
+  if (targets.tagCode) {
+    targets.tagCode.textContent = listing.tagCode;
+  }
+  if (targets.copyFeedback) {
+    targets.copyFeedback.textContent = "";
+  }
+
+  targets.modal.classList.remove("is-hidden");
+}
+
+function createCategorySvgIcon(category) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.8");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+
+  const paths = [];
+  if (category === "Sepatu") {
+    paths.push("M3 15.5V18h18v-2.2a2.5 2.5 0 0 0-1.9-2.4l-4.6-1.2-2.7-4.2L8.5 9.5 6 8.5 3 13.5v2z");
+  } else if (category === "Tas") {
+    paths.push("M6 8h12l1 12H5L6 8z", "M9 8V6a3 3 0 0 1 6 0v2");
+  } else if (category === "Jam Tangan") {
+    paths.push("M9 3h6l.7 3.2A5.5 5.5 0 0 1 17.5 12a5.5 5.5 0 0 1-1.8 5.8L15 21H9l-.7-3.2A5.5 5.5 0 0 1 6.5 12a5.5 5.5 0 0 1 1.8-5.8L9 3z", "M12 9.5V12l1.8 1.2");
+  } else {
+    paths.push("M12 3l2.6 5.3L20.5 9l-4.2 4.1 1 5.9-5.3-2.8L6.7 19l1-5.9L3.5 9l5.9-.7L12 3z");
+  }
+
+  for (const d of paths) {
+    const p = document.createElementNS(ns, "path");
+    p.setAttribute("d", d);
+    svg.appendChild(p);
+  }
+  return svg;
+}
+
 function statusTone(status) {
   switch (status) {
     case "AUTHENTIC":

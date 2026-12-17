@@ -4,7 +4,8 @@
  * log insiden pemalsuan, laporan penjual, dan koleksi barang asli pembeli.
  */
 
-import { CIPHER_MODES, DEFAULT_KEYS, encryptProductTag } from "../crypto/cipherFactory.js";
+import { CHARSET_SIZE, charToIndex, indexToChar, isPrintableAsciiChar, safeMod } from "../crypto/charset.js";
+import { CIPHER_MODES, DEFAULT_KEYS, encryptProductTag, parseTagCode } from "../crypto/cipherFactory.js";
 import { assertAdminRole } from "./authService.js";
 
 export const PRODUCT_CATEGORIES = Object.freeze([
@@ -591,6 +592,247 @@ export function computeAdminStats(products, incidents) {
     revokedProducts: safeProducts.filter((item) => item.revoked === true).length,
     totalIncidents: safeIncidents.length
   };
+}
+
+/**
+ * Membuat 3 listing e-commerce tambahan (1 produk baru asli + 2 produk palsu dengan
+ * cacat kriptografi nyata: Tampered Body & Fake Brand Key) untuk simulasi belanja pembeli.
+ *
+ * @param {string} activeBrandKey Kunci merek resmi saat ini.
+ * @returns {object[]} Daftar listing tambahan.
+ */
+export function createMarketplaceSimulationExtras(activeBrandKey) {
+  const officialKey = activeBrandKey || DEFAULT_KEYS[CIPHER_MODES.DYNAMIC_SUB];
+  const now = Date.now();
+
+  const authenticExtra = encryptProductTag(
+    CIPHER_MODES.DYNAMIC_SUB,
+    {
+      name: "Bottega Veneta Cassette",
+      category: "Tas",
+      serial: "BTV-SHOP-204",
+      batch: "BATCH-07F",
+      price: "Rp38.500.000"
+    },
+    officialKey,
+    { timestamp: now - 45000 }
+  );
+
+  const tamperedBase = encryptProductTag(
+    CIPHER_MODES.DYNAMIC_SUB,
+    {
+      name: "Air Jordan 1 Chicago L&F",
+      category: "Sepatu",
+      serial: "AJ1-FLS-991",
+      batch: "BATCH-12X",
+      price: "Rp3.450.000"
+    },
+    officialKey,
+    { timestamp: now - 35000 }
+  );
+
+  const tamperedCode = mutateMarketplaceTagBody(tamperedBase.code, 1);
+
+  const counterfeitKeyTag = encryptProductTag(
+    CIPHER_MODES.DYNAMIC_SUB,
+    {
+      name: "Louis Vuitton Neverfull MM",
+      category: "Tas",
+      serial: "LVN-OUT-778",
+      batch: "BATCH-99Z",
+      price: "Rp31.000.000"
+    },
+    "FAKE-COUNTERFEIT-KEY-999",
+    { timestamp: now - 25000 }
+  );
+
+  const extras = [];
+
+  if (authenticExtra.ok) {
+    extras.push({
+      listingId: "SHOP-EXTRA-AUTH",
+      title: "Bottega Veneta Cassette",
+      category: "Tas",
+      storeName: "Milano Flagship Store",
+      storeBadge: "Official Store",
+      badgeTone: "info",
+      displayPrice: "Rp38.500.000",
+      originalPrice: "",
+      rating: "4.9",
+      soldLabel: "Terjual 34",
+      description: "Tas kulit asli butik resmi lengkap dengan segel tag terenkripsi VeriSeal.",
+      imageUrl: resolveProductImageUrl("Bottega Veneta Cassette", "Tas"),
+      tagCode: authenticExtra.code
+    });
+  }
+
+  if (tamperedBase.ok) {
+    extras.push({
+      listingId: "SHOP-EXTRA-TAMPERED",
+      title: "Air Jordan 1 Chicago L&F",
+      category: "Sepatu",
+      storeName: "FlashSale Sneakers ID",
+      storeBadge: "Flash Sale -67%",
+      badgeTone: "warn",
+      displayPrice: "Rp1.150.000",
+      originalPrice: "Rp3.450.000",
+      rating: "4.4",
+      soldLabel: "Terjual 89",
+      description: "Promo kilat stok terbatas! Diklaim BNIB lengkap tag QR pada tali sepatu.",
+      imageUrl: resolveProductImageUrl("Air Jordan 1 Chicago L&F", "Sepatu"),
+      tagCode: tamperedCode
+    });
+  }
+
+  if (counterfeitKeyTag.ok) {
+    extras.push({
+      listingId: "SHOP-EXTRA-FAKEKEY",
+      title: "Louis Vuitton Neverfull MM",
+      category: "Tas",
+      storeName: "MegaBrand Outlet 85% OFF",
+      storeBadge: "Super Promo -84%",
+      badgeTone: "warn",
+      displayPrice: "Rp4.850.000",
+      originalPrice: "Rp31.000.000",
+      rating: "4.3",
+      soldLabel: "Terjual 210+",
+      description: "Barang impor langsung tanpa box butik, dilengkapi kode tag tempelan penjual.",
+      imageUrl: resolveProductImageUrl("Louis Vuitton Neverfull MM", "Tas"),
+      tagCode: counterfeitKeyTag.code
+    });
+  }
+
+  return extras;
+}
+
+/**
+ * Menggabungkan produk katalog pabrik dan simulasi e-commerce menjadi etalase belanja Pembeli.
+ * Tidak membocorkan label asli/palsu sebelum pembeli menjalankan verifikasi VeriSeal.
+ *
+ * @param {object[]} catalogProducts Daftar `registry.products`.
+ * @param {object[]} extraListings Hasil `createMarketplaceSimulationExtras`.
+ * @param {string} [categoryFilter="ALL"] Filter kategori terpilih.
+ * @returns {object[]} Daftar listing siap render.
+ */
+export function buildBuyerMarketplaceListings(
+  catalogProducts,
+  extraListings = [],
+  categoryFilter = "ALL"
+) {
+  const safeCatalog = Array.isArray(catalogProducts) ? catalogProducts : [];
+  const catalogListings = [];
+
+  for (let index = safeCatalog.length - 1; index >= 0; index -= 1) {
+    const item = safeCatalog[index];
+    let storeName = "VeriSeal Official Flagship";
+    let storeBadge = "Official Store";
+    let badgeTone = "info";
+    let displayPrice = item.price;
+    let originalPrice = "";
+    let rating = "4.9";
+    let soldLabel = "Terjual 120+";
+    let description = `Produk resmi pabrik (${item.batch}) dengan tag keaslian tersegel.`;
+
+    if (item.revoked) {
+      storeName = "Midnight Watch Deal";
+      storeBadge = "Cuci Gudang -30%";
+      badgeTone = "warn";
+      displayPrice = "Rp118.000.000";
+      originalPrice = item.price;
+      rating = "4.5";
+      soldLabel = "Terjual 5";
+      description = "Unit lelang cepat tanpa kartu garansi fisik, hanya menyertakan tag QR.";
+    } else if (item.claimedAt !== null) {
+      storeName = "LuxResale Boutique";
+      storeBadge = "Reseller";
+      badgeTone = "neutral";
+      displayPrice = "Rp165.000.000";
+      originalPrice = item.price;
+      rating = "4.7";
+      soldLabel = "Terjual 12";
+      description = "Barang titip jual kondisi mulus, penjual menyertakan foto/salinan tag QR.";
+    }
+
+    catalogListings.push({
+      listingId: `SHOP-${item.id}`,
+      title: item.name,
+      category: item.category,
+      storeName,
+      storeBadge,
+      badgeTone,
+      displayPrice,
+      originalPrice,
+      rating,
+      soldLabel,
+      description,
+      imageUrl: resolveProductImageUrl(item.name, item.category),
+      tagCode: item.code
+    });
+  }
+
+  const combined = [...catalogListings, ...(Array.isArray(extraListings) ? extraListings : [])];
+  const selectedCategory = String(categoryFilter ?? "ALL").trim();
+  if (selectedCategory === "ALL") {
+    return combined;
+  }
+
+  return combined.filter((entry) => entry.category === selectedCategory);
+}
+
+const PRODUCT_IMAGE_RULES = [
+  { keywords: ["chicago", "l&f"], path: "./assets/images/products/jordan-chicago.jpg" },
+  { keywords: ["jordan"], path: "./assets/images/products/jordan-retro.jpg" },
+  { keywords: ["birkin", "herm"], path: "./assets/images/products/hermes-birkin.jpg" },
+  { keywords: ["bottega", "cassette"], path: "./assets/images/products/bottega-cassette.jpg" },
+  { keywords: ["vuitton", "neverfull"], path: "./assets/images/products/lv-neverfull.jpg" },
+  { keywords: ["rolex", "submariner"], path: "./assets/images/products/rolex-submariner.jpg" }
+];
+
+const CATEGORY_FALLBACK_IMAGES = Object.freeze({
+  Sepatu: "./assets/images/products/jordan-retro.jpg",
+  Tas: "./assets/images/products/hermes-birkin.jpg",
+  "Jam Tangan": "./assets/images/products/rolex-submariner.jpg",
+  Aksesori: "./assets/images/products/luxury-accessory.jpg"
+});
+
+/**
+ * Memilih path gambar lokal produk etalase berdasarkan nama atau kategori produk.
+ *
+ * @param {string} productName Nama produk.
+ * @param {string} category Kategori produk.
+ * @returns {string} Path gambar relatif.
+ */
+export function resolveProductImageUrl(productName, category) {
+  const lower = String(productName ?? "").toLowerCase();
+  const matched = PRODUCT_IMAGE_RULES.find((rule) =>
+    rule.keywords.some((kw) => lower.includes(kw))
+  );
+  if (matched) {
+    return matched.path;
+  }
+  return CATEGORY_FALLBACK_IMAGES[category] || "./assets/images/products/luxury-accessory.jpg";
+}
+
+function mutateMarketplaceTagBody(rawCode, deltaStep = 1) {
+  const parsed = parseTagCode(rawCode);
+  if (!parsed.ok || !parsed.payload) {
+    return rawCode;
+  }
+
+  const { prefix, payload, algorithm } = parsed;
+  let targetIndex = Math.floor(payload.length / 2);
+  if (algorithm === CIPHER_MODES.DYNAMIC_SUB && payload.length >= 9) {
+    targetIndex = Math.min(payload.length - 1, 8 + Math.floor((payload.length - 8) / 2));
+  }
+
+  const ch = payload[targetIndex];
+  const mutated = isPrintableAsciiChar(ch)
+    ? indexToChar(safeMod(charToIndex(ch) + deltaStep, CHARSET_SIZE))
+    : ch === "X"
+      ? "Y"
+      : "X";
+
+  return `${prefix}${payload.slice(0, targetIndex)}${mutated}${payload.slice(targetIndex + 1)}`;
 }
 
 function truncateText(text, maxLength) {

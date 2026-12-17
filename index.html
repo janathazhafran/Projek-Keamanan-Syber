@@ -510,6 +510,73 @@
         </div>
 
         <div class="surface-card no-print" style="--card-i:0">
+          <div class="inline-between">
+            <div>
+              <h2>Etalase Marketplace Luxury (Simulasi Belanja)</h2>
+              <p class="helper-note">Klik &ldquo;Lihat Detail Produk&rdquo; untuk membaca deskripsi dan menyalin kode produk, lalu cek keasliannya pada kolom Verifier di bawah.</p>
+            </div>
+            <select class="field-input shop-filter-select" aria-label="Filter kategori etalase" data-js="buyer-shop-category-filter">
+              <option value="ALL" selected>Semua Kategori</option>
+              <option value="Sepatu">Sepatu</option>
+              <option value="Tas">Tas</option>
+              <option value="Jam Tangan">Jam Tangan</option>
+              <option value="Aksesori">Aksesori</option>
+            </select>
+          </div>
+          <p class="helper-note mono" data-js="buyer-shop-status-note" aria-live="polite">
+            Klik &ldquo;Lihat Detail Produk&rdquo; pada etalase untuk melihat deskripsi &amp; menyalin kode produk.
+          </p>
+          <div class="shop-grid" data-js="buyer-shop-grid"></div>
+        </div>
+
+        <!-- MODAL DETAIL PRODUK E-COMMERCE -->
+        <div class="shop-detail-backdrop is-hidden no-print" data-js="buyer-detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-product-title">
+          <div class="shop-detail-card">
+            <div class="shop-detail__head">
+              <div class="shop-card__badges">
+                <span class="status-badge status-badge--neutral" data-js="buyer-detail-category">Kategori</span>
+                <span class="status-badge status-badge--info" data-js="buyer-detail-store-badge">Toko</span>
+              </div>
+              <button type="button" class="btn btn--secondary btn--sm" data-js="buyer-detail-close" aria-label="Tutup detail produk">
+                Tutup &times;
+              </button>
+            </div>
+
+            <div class="shop-detail-grid">
+              <div class="shop-detail__media">
+                <img class="shop-detail__img" data-js="buyer-detail-img" src="" alt="Foto produk">
+              </div>
+
+              <div class="shop-detail__info">
+                <h2 id="detail-product-title" class="shop-detail__title" data-js="buyer-detail-title">Nama Produk</h2>
+                <p class="shop-detail__store" data-js="buyer-detail-store-meta">Toko · Rating</p>
+
+                <div class="shop-card__price-row">
+                  <strong class="shop-detail__price mono" data-js="buyer-detail-price">Rp0</strong>
+                  <span class="shop-price-strike mono is-hidden" data-js="buyer-detail-price-strike"></span>
+                </div>
+
+                <div class="shop-detail__desc-box">
+                  <span class="field-label">Deskripsi Produk</span>
+                  <p class="shop-detail__desc" data-js="buyer-detail-desc">Deskripsi produk dari penjual.</p>
+
+                  <div class="shop-detail__tag-box">
+                    <div class="inline-between">
+                      <span class="field-label">Kode Produk Penjual (Untuk Dicek Keaslian)</span>
+                      <button type="button" class="btn btn--primary btn--sm" data-js="btn-copy-detail-tag">
+                        Salin Kode Produk
+                      </button>
+                    </div>
+                    <code class="shop-detail__code mono" data-js="buyer-detail-tag-code">DYN::...</code>
+                    <p class="copy-feedback" data-js="detail-copy-feedback" aria-live="polite"></p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="surface-card no-print" style="--card-i:1">
           <div class="field-group">
             <label class="field-label" for="buyer-code-input">Kode Label Tag QR</label>
             <textarea id="buyer-code-input" class="field-input mono code-textarea" rows="4"

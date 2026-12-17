@@ -100,14 +100,30 @@ export const ADDENDUM_DOM_SELECTORS = Object.freeze({
   catalogCategoryFilter: "catalog-category-filter",
   incidentLogList: "incident-log-list",
 
-  // Portal Pembeli: Laporan Penjual, Cetak Sertifikat & Koleksi
+  // Portal Pembeli: Laporan Penjual, Cetak Sertifikat, Koleksi & Etalase E-Commerce
   sellerReportBox: "seller-report-box",
   sellerStoreInput: "seller-store-input",
   sellerNoteInput: "seller-note-input",
   btnSubmitSellerReport: "btn-submit-seller-report",
   sellerReportFeedback: "seller-report-feedback",
   btnPrintCertificate: "btn-print-certificate",
-  buyerCollectionList: "buyer-collection-list"
+  buyerCollectionList: "buyer-collection-list",
+  buyerShopGrid: "buyer-shop-grid",
+  buyerShopCategoryFilter: "buyer-shop-category-filter",
+  buyerShopStatusNote: "buyer-shop-status-note",
+  buyerDetailModal: "buyer-detail-modal",
+  buyerDetailClose: "buyer-detail-close",
+  buyerDetailImg: "buyer-detail-img",
+  buyerDetailCategory: "buyer-detail-category",
+  buyerDetailStoreBadge: "buyer-detail-store-badge",
+  buyerDetailTitle: "buyer-detail-title",
+  buyerDetailStoreMeta: "buyer-detail-store-meta",
+  buyerDetailPrice: "buyer-detail-price",
+  buyerDetailPriceStrike: "buyer-detail-price-strike",
+  buyerDetailDesc: "buyer-detail-desc",
+  buyerDetailTagCode: "buyer-detail-tag-code",
+  btnCopyDetailTag: "btn-copy-detail-tag",
+  detailCopyFeedback: "detail-copy-feedback"
 });
 
 export const DOM_SELECTORS = Object.freeze({
