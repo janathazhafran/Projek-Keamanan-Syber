@@ -193,10 +193,11 @@ Pengembangan lanjutan yang terbuka dari arsitektur ini adalah mengganti fungsi `
 
 ### Status Revisi Saat Ini
 - **Lapisan Logika, Keamanan, Core, & Kontrak DOM:** Selesai dan terverifikasi (`v1.0`).
-- **Lapisan Antarmuka (`index.html` & `assets/styles/main.css`):** Menggunakan kerangka fungsional awal; menunggu pembaruan estetika dan tata letak dari anggota tim Full UI (Orang 3).
+- **Lapisan Antarmuka (`index.html` & `assets/styles/main.css`):** Integrasi desain UI penuh (*full-viewport dashboard*, panduan alur 3 tahap, dan akordion lab) serta perbaikan scroll Flexbox telah terverifikasi pada Chrome DevTools dengan `0` error dan `0` warning (`v1.2`).
 
-### Log Pembaruan (Menunggu Integrasi UI)
+### Log Pembaruan
 | Tanggal | Versi | Ringkasan Perubahan | Pelaksana |
 | :--- | :--- | :--- | :--- |
 | 2026-12-17 | v1.0 | Implementasi awal seluruh modul `src/`, kontrak 33 `data-js`, perbaikan koefisien `3 * rollingState`, isolasi analitik per mode, dan verifikasi Chrome DevTools. | Tim Logika & Arsitektur |
-| [Diisi setelah integrasi] | v1.1 | Pemolesan CSS, penataan visual 3 panel di `index.html`, dan verifikasi ulang kesesuaian 33 `data-js` serta tangkapan layar demo akhir. | Anggota Tim Full UI |
+| 2026-12-17 | v1.1 | Desain ulang UI *full-viewport* pada `index.html` dan `assets/styles/main.css` (panduan alur kerja, ikon SVG, komponen switch, dan panel akordion lab) dengan 33/33 kontrak `data-js` utuh (`commit 0570bcb`). | Anggota Tim Full UI (`janathazhafran`) |
+| 2026-12-17 | v1.2 | Perbaikan bug penyusutan Flexbox pada `.panel__body > *` dan `.lab-accordion` (`flex-shrink: 0`) agar seluruh akordion lab serta tombol Brute Force & Storage dapat digulir dan diklik penuh pada layar laptop `1440x668` (`0` console error/warning pada verifikasi ulang Chrome DevTools). | Tim Logika & Integrasi |

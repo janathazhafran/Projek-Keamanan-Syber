@@ -370,6 +370,10 @@ code {
   gap: 14px;
 }
 
+.panel__body > * {
+  flex-shrink: 0;
+}
+
 /* ==========================================================================
    Soft Section Blocks & Guided Micro-Copy
    ========================================================================== */
@@ -412,7 +416,7 @@ code {
 }
 
 .control-group--grow {
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   min-height: 185px;
 }
 
@@ -735,9 +739,9 @@ code {
 }
 
 .chat-history {
-  flex: 1 1 210px;
+  flex: 1 0 190px;
   min-height: 190px;
-  max-height: none;
+  max-height: 360px;
   display: flex;
   flex-direction: column;
   gap: 9px;
@@ -805,9 +809,9 @@ code {
 }
 
 .bot-log {
-  flex: 1 1 180px;
+  flex: 1 0 165px;
   min-height: 165px;
-  max-height: none;
+  max-height: 280px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -956,6 +960,7 @@ code {
    ========================================================================== */
 
 .lab-accordion {
+  flex: 0 0 auto;
   background-color: var(--bg-block);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
