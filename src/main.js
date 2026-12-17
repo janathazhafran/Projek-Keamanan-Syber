@@ -1,24 +1,44 @@
 /**
- * @fileoverview Entry point aplikasi CipherChat. Menghubungkan kontrak DOM (`domContract.js`)
- * dengan modul kriptografi, keamanan, Helpdesk Bot, transport MITM, dan penyimpanan.
+ * @fileoverview Entry point aplikasi VeriSeal. Mengatur login berbasis peran,
+ * perpindahan view Admin Pabrik (3 tab) vs Portal Pembeli, generator kode tag produk,
+ * lab kriptanalisis, serta persistensi katalog dan token klaim anti-kloning.
  */
 
-import { createBotEngine } from "./core/botEngine.js";
 import {
-  clearEncryptedPackets,
-  exportPacketsAsJson,
-  inspectStorageRaw,
-  loadEncryptedPackets,
-  parseImportedPacketsJson,
-  saveEncryptedPackets
+  assertAdminRole,
+  DEMO_ACCOUNTS,
+  loadActiveSession,
+  loginWithCredentials,
+  logoutSession,
+  ROLES
+} from "./core/authService.js";
+import {
+  createBatchProductRecords,
+  createProductTagRecord,
+  markCatalogProductClaimed,
+  PRODUCT_PRESETS
+} from "./core/productService.js";
+import {
+  clearRegistryState,
+  createDefaultRegistryState,
+  exportRegistryAsJson,
+  inspectRegistryRaw,
+  loadRegistryState,
+  parseImportedRegistryJson,
+  saveRegistryState
 } from "./core/storageAdapter.js";
-import { createTransportAdapter } from "./core/transportAdapter.js";
-import { charToIndex, indexToChar, isPrintableAsciiChar, safeMod } from "./crypto/charset.js";
+import {
+  CHARSET_SIZE,
+  charToIndex,
+  indexToChar,
+  isPrintableAsciiChar,
+  safeMod
+} from "./crypto/charset.js";
 import {
   CIPHER_MODES,
   DEFAULT_KEYS,
-  decryptWithMode,
-  encryptWithMode,
+  parseTagCode,
+  stripProtocolPrefix,
   validateKeyForMode
 } from "./crypto/cipherFactory.js";
 import { runCaesarBruteForce } from "./security/bruteForceSim.js";
@@ -30,466 +50,514 @@ import {
 import { createIntegrityGuard } from "./security/integrityGuard.js";
 import { resolveDomElements } from "./ui/domContract.js";
 import {
-  renderBotLog,
   renderBruteForceOutput,
-  renderChatHistory,
+  renderBuyerCertificate,
+  renderBuyerHistory,
+  renderCatalogTable,
   renderFrequencyChart,
+  renderGeneratedTagCard,
+  renderLabVerifyResult,
   renderLeakAlert,
-  renderSecurityBadge,
-  renderSnifferLog,
-  renderStoragePreview,
-  renderValidationNotice
+  renderValidationMessage
 } from "./ui/renderer.js";
 
-const MAX_MESSAGE_LENGTH = 1000;
-
-const TRAFFIC_SAMPLE_MESSAGES = [
-  "/saldo",
-  "/simpan PIN-8821 Rp500.000",
-  "/tiket #402",
-  "/simpan PIN-4490 Rp1.250.000",
-  "/vault"
-];
-
-function initializeApp() {
+function initializeVeriSealApp() {
   const elements = resolveDomElements(document);
-  const botEngine = createBotEngine();
   const integrityGuard = createIntegrityGuard();
-  const transport = createTransportAdapter({ simulatedDelayMs: 15 });
 
-  const state = {
-    chatEntries: [],
-    botLogEntries: [],
-    lastSecurityStatus: "IDLE",
+  const loaded = loadRegistryState();
+  const registry = loaded.state;
+  integrityGuard.hydrateClaimedTokens(registry.claimedTokens);
+
+  const uiState = {
+    session: loadActiveSession(),
+    activeAdminTab: "generator",
+    lastGeneratedRecord: registry.products[registry.products.length - 1] ?? null,
+    lastAvalancheSummary: computeLatestAvalancheText(registry.products, registry.activeAlgorithm),
     lastBruteForceResult: null,
-    lastBruteForceAlgorithm: CIPHER_MODES.CAESAR
+    lastBruteForceAlgorithm: CIPHER_MODES.CAESAR,
+    lastBuyerVerifyResult: null,
+    lastLabVerifyResult: null,
+    buyerOverrideKey: null
   };
 
-  function getActiveAlgorithm() {
-    return elements.cipherSelect.value;
+  function persistAllState() {
+    registry.claimedTokens = integrityGuard.exportClaimedTokens();
+    saveRegistryState(registry);
   }
 
-  function updateCharCounter() {
-    const length = elements.chatInput.value.length;
-    elements.charCounter.textContent = `${length} / ${MAX_MESSAGE_LENGTH} karakter`;
+  function updateHeaderStatus() {
+    if (!uiState.session) {
+      elements.globalHeader.classList.add("is-hidden");
+      return;
+    }
+
+    elements.globalHeader.classList.remove("is-hidden");
+    elements.headerRoleBadge.textContent = uiState.session.displayName;
+    elements.headerRoleBadge.className =
+      uiState.session.role === ROLES.ADMIN
+        ? "status-badge status-badge--info"
+        : "status-badge status-badge--ok";
+    elements.headerCipherStatus.textContent = `${registry.activeAlgorithm} · Kunci: ${registry.activeBrandKey}`;
   }
 
-  function updateClientKeyValidation() {
-    const validation = validateKeyForMode(getActiveAlgorithm(), elements.clientKeyInput.value);
-    renderValidationNotice(elements.clientKeyValidation, validation.valid, validation.message);
+  function switchActiveRoleView() {
+    updateHeaderStatus();
+
+    if (!uiState.session) {
+      elements.viewLogin.classList.remove("is-hidden");
+      elements.viewAdmin.classList.add("is-hidden");
+      elements.viewBuyer.classList.add("is-hidden");
+      return;
+    }
+
+    elements.viewLogin.classList.add("is-hidden");
+
+    if (uiState.session.role === ROLES.ADMIN) {
+      elements.viewAdmin.classList.remove("is-hidden");
+      elements.viewBuyer.classList.add("is-hidden");
+      syncAdminControlsFromRegistry();
+      renderAdminViews();
+      return;
+    }
+
+    elements.viewAdmin.classList.add("is-hidden");
+    elements.viewBuyer.classList.remove("is-hidden");
+    syncBuyerKeyToBrand();
+    renderBuyerViews();
+  }
+
+  function switchAdminTab(tabKey) {
+    uiState.activeAdminTab = tabKey;
+
+    const tabs = [
+      { key: "generator", btn: elements.tabBtnGenerator, panel: elements.tabPanelGenerator },
+      { key: "catalog", btn: elements.tabBtnCatalog, panel: elements.tabPanelCatalog },
+      { key: "lab", btn: elements.tabBtnLab, panel: elements.tabPanelLab }
+    ];
+
+    for (const item of tabs) {
+      const active = item.key === tabKey;
+      item.btn.classList.toggle("is-active", active);
+      item.panel.classList.toggle("is-hidden", !active);
+    }
+
+    if (tabKey === "lab") {
+      refreshLabAnalytics();
+      if (!elements.labTamperInput.value.trim() && uiState.lastGeneratedRecord) {
+        elements.labTamperInput.value = uiState.lastGeneratedRecord.code;
+      }
+    } else if (tabKey === "catalog") {
+      renderCatalogTable(elements.catalogTableBody, elements.catalogCountBadge, registry.products);
+    }
+  }
+
+  function syncAdminControlsFromRegistry() {
+    elements.cipherSelect.value = registry.activeAlgorithm;
+    elements.adminKeyInput.value = registry.activeBrandKey;
+    elements.labTestKeyInput.value = registry.activeBrandKey;
+    validateAdminKeyInput();
+  }
+
+  function syncBuyerKeyToBrand() {
+    uiState.buyerOverrideKey = null;
+    elements.buyerKeyInput.value = registry.activeBrandKey;
+  }
+
+  function validateAdminKeyInput() {
+    const validation = validateKeyForMode(elements.cipherSelect.value, elements.adminKeyInput.value);
+    renderValidationMessage(elements.adminKeyValidation, validation.valid, validation.message);
     return validation;
   }
 
-  function refreshSnifferControls() {
-    const hasPending = transport.hasPendingPacket();
-    const pending = transport.getPendingPacket();
-    const hasClientPacket = transport.getLastClientPacket() !== null;
-
-    elements.snifferPayloadInput.readOnly = !hasPending;
-    elements.btnTamperHint.disabled = !hasPending;
-    elements.btnForwardPacket.disabled = !hasPending;
-    elements.btnReplayPacket.disabled = !hasClientPacket || hasPending;
-
-    if (hasPending && pending) {
-      elements.snifferStatus.textContent = `INTERCEPTED — ${pending.packetId} (${pending.algorithm}) tertahan, siap di-tamper atau Forward`;
-    } else if (transport.isInterceptEnabled()) {
-      elements.snifferStatus.textContent = "ARMED — Mode Intercept aktif, paket CLIENT -> BOT berikutnya akan ditahan";
-    } else {
-      elements.snifferStatus.textContent = "PASSIVE — Kanal langsung meneruskan paket";
-    }
+  function renderAdminViews() {
+    renderGeneratedTagCard(
+      {
+        summaryEl: elements.tagCardSummary,
+        codeEl: elements.tagCardCodeOutput,
+        avalancheEl: elements.tagCardAvalanche,
+        copyBtn: elements.btnCopyTagCode
+      },
+      uiState.lastGeneratedRecord,
+      uiState.lastAvalancheSummary
+    );
+    renderCatalogTable(elements.catalogTableBody, elements.catalogCountBadge, registry.products);
+    refreshLabAnalytics();
+    renderLabVerifyResult(elements.labVerifyResult, uiState.lastLabVerifyResult);
+    renderBruteForceOutput(
+      elements.labBruteforceOutput,
+      uiState.lastBruteForceResult,
+      uiState.lastBruteForceAlgorithm
+    );
   }
 
-  function refreshAnalytics(overrideLatestClientPacket = null) {
-    const allPackets = transport.getCapturedPackets();
-    const analysisAlgorithm = overrideLatestClientPacket
-      ? overrideLatestClientPacket.algorithm
-      : getActiveAlgorithm();
+  function renderBuyerViews() {
+    renderBuyerCertificate(
+      {
+        card: elements.buyerCertCard,
+        badge: elements.buyerCertBadge,
+        title: elements.buyerCertTitle,
+        reason: elements.buyerCertReason,
+        fields: elements.buyerCertFields,
+        note: elements.buyerCertNote
+      },
+      uiState.lastBuyerVerifyResult
+    );
+    renderBuyerHistory(elements.buyerHistoryList, registry.verificationHistory);
+  }
 
-    const modePackets = allPackets.filter((packet) => packet.algorithm === analysisAlgorithm);
-    const ciphertexts = modePackets.map((packet) => packet.ciphertext);
-    if (overrideLatestClientPacket) {
-      ciphertexts.push(overrideLatestClientPacket.ciphertext);
-    }
+  function refreshLabAnalytics() {
+    const activeAlgo = elements.cipherSelect.value;
+    const modeProducts = registry.products.filter((item) => item.algorithm === activeAlgo);
+    const modeCodes = modeProducts.map((item) => item.code);
 
-    const analysis = analyzeCiphertextTraffic(ciphertexts);
-    renderFrequencyChart(elements.freqChartContainer, analysis, analysisAlgorithm);
-    elements.entropyValue.textContent =
+    const analysis = analyzeCiphertextTraffic(modeCodes);
+    renderFrequencyChart(elements.labFreqChart, analysis, activeAlgo);
+
+    elements.labEntropyValue.textContent =
       analysis.totalChars > 0
         ? `${analysis.entropyBits.toFixed(3)} bit/karakter`
         : "0.000 bit/karakter";
 
-    const clientPackets = modePackets.filter((packet) => packet.direction === "CLIENT_TO_BOT");
-    if (overrideLatestClientPacket) {
-      clientPackets.push(overrideLatestClientPacket);
-    }
-
-    if (clientPackets.length >= 2) {
-      const prev = clientPackets[clientPackets.length - 2].ciphertext;
-      const curr = clientPackets[clientPackets.length - 1].ciphertext;
+    if (modeProducts.length >= 2) {
+      const prev = modeProducts[modeProducts.length - 2].code;
+      const curr = modeProducts[modeProducts.length - 1].code;
       const avalanche = calculateAvalancheRate(prev, curr);
-      elements.avalancheValue.textContent = avalanche.comparable
+      elements.labAvalancheValue.textContent = avalanche.comparable
         ? `${avalanche.percentage.toFixed(1)}% (${avalanche.changedChars}/${avalanche.maxLength} kar)`
         : "--";
     } else {
-      elements.avalancheValue.textContent = "-- (kirim min. 2 pesan)";
+      elements.labAvalancheValue.textContent = "-- (min. 2 kode)";
     }
 
-    const inspectedPacket =
-      overrideLatestClientPacket ||
-      modePackets[modePackets.length - 1] ||
-      allPackets[allPackets.length - 1];
-    if (inspectedPacket) {
-      const leakReport = detectFormatLeakage(inspectedPacket.ciphertext, inspectedPacket.algorithm);
-      renderLeakAlert(elements.snifferLeakAlert, leakReport);
+    const latestForLeak = modeProducts[modeProducts.length - 1] ?? uiState.lastGeneratedRecord;
+    if (latestForLeak) {
+      const leakReport = detectFormatLeakage(latestForLeak.code, latestForLeak.algorithm);
+      renderLeakAlert(elements.labLeakAlert, leakReport);
     } else {
-      renderLeakAlert(elements.snifferLeakAlert, {
+      renderLeakAlert(elements.labLeakAlert, {
         hasLeak: false,
-        summary: "Belum ada payload untuk diinspeksi."
+        summary: "Belum ada kode produk untuk diinspeksi."
       });
     }
   }
 
-  function refreshAllViews(overridePendingPacket = null) {
-    renderChatHistory(elements.chatHistory, state.chatEntries);
-    renderSnifferLog(elements.snifferLog, transport.getCapturedPackets());
-    renderBotLog(elements.botLog, state.botLogEntries);
-    renderSecurityBadge(elements.botSecurityBadge, state.lastSecurityStatus);
-    renderBruteForceOutput(
-      elements.bruteforceOutput,
-      state.lastBruteForceResult,
-      state.lastBruteForceAlgorithm
-    );
-    refreshSnifferControls();
-    refreshAnalytics(overridePendingPacket);
+  function computeLatestAvalancheText(products, algorithm) {
+    const sameMode = products.filter((item) => item.algorithm === algorithm);
+    if (sameMode.length < 2) {
+      return "Avalanche: -- (buat minimal 2 kode pada mode ini untuk membandingkan)";
+    }
+    const prev = sameMode[sameMode.length - 2].code;
+    const curr = sameMode[sameMode.length - 1].code;
+    const result = calculateAvalancheRate(prev, curr);
+    return result.comparable
+      ? `Avalanche dibanding kode sebelumnya: ${result.percentage.toFixed(1)}% (${result.changedChars}/${result.maxLength} karakter berubah)`
+      : "Avalanche: --";
   }
 
-  function persistCapturedPackets() {
-    saveEncryptedPackets(transport.getCapturedPackets());
+  function readProductFormInput() {
+    return {
+      name: elements.productNameInput.value,
+      category: elements.productCategorySelect.value,
+      serial: elements.productSerialInput.value,
+      batch: elements.productBatchInput.value,
+      price: elements.productPriceInput.value
+    };
   }
 
-  async function processBotDelivery(inboundPacket) {
-    const botKey = elements.botKeyInput.value;
-    const verification = integrityGuard.verifyAndDecrypt({
-      algorithm: inboundPacket.algorithm,
-      ciphertext: inboundPacket.ciphertext,
-      key: botKey
-    });
-
-    state.lastSecurityStatus = verification.status;
-    transport.updateCapturedPacketStatus(inboundPacket.packetId, verification.status);
-    persistCapturedPackets();
-
-    state.botLogEntries.push({
-      status: verification.status,
-      packetId: inboundPacket.packetId,
-      message: verification.reason,
-      timestamp: Date.now()
-    });
-
-    if (!verification.ok) {
-      state.chatEntries.push({
-        sender: "SYSTEM",
-        text: `[DITOLAK BOT · ${verification.status}] ${verification.reason}`,
-        algorithm: inboundPacket.algorithm,
-        status: verification.status,
-        timestamp: Date.now()
-      });
-      refreshAllViews();
-      return;
-    }
-
-    const botResponse = botEngine.processCommand(verification.plaintext);
-    state.botLogEntries.push({
-      status: "PROCESSED",
-      packetId: inboundPacket.packetId,
-      message: `Perintah ${botResponse.command} diproses; menyiapkan balasan terenkripsi (${inboundPacket.algorithm}).`,
-      timestamp: Date.now()
-    });
-
-    const encryptedReply = encryptWithMode(
-      inboundPacket.algorithm,
-      botResponse.reply,
-      botKey
-    );
-
-    if (!encryptedReply.ok) {
-      state.chatEntries.push({
-        sender: "SYSTEM",
-        text: `Bot gagal mengenkripsi balasan: ${encryptedReply.reason}`,
-        timestamp: Date.now()
-      });
-      refreshAllViews();
-      return;
-    }
-
-    const replyDelivery = await transport.sendPacket({
-      direction: "BOT_TO_CLIENT",
-      algorithm: inboundPacket.algorithm,
-      ciphertext: encryptedReply.ciphertext,
-      timestamp: encryptedReply.timestamp
-    });
-
-    const clientDecrypt = decryptWithMode(
-      replyDelivery.packet.algorithm,
-      replyDelivery.packet.ciphertext,
-      elements.clientKeyInput.value
-    );
-
-    transport.updateCapturedPacketStatus(
-      replyDelivery.packet.packetId,
-      clientDecrypt.ok ? "VERIFIED" : clientDecrypt.status
-    );
-    persistCapturedPackets();
-
-    if (clientDecrypt.ok) {
-      state.chatEntries.push({
-        sender: "BOT",
-        text: clientDecrypt.plaintext,
-        algorithm: replyDelivery.packet.algorithm,
-        status: verification.status,
-        timestamp: replyDelivery.packet.timestamp
-      });
-    } else {
-      state.chatEntries.push({
-        sender: "SYSTEM",
-        text: `[KLIEN GAGAL DEKRIPSI BALASAN · ${clientDecrypt.status}] ${clientDecrypt.reason || "Kunci klien tidak cocok dengan kunci Bot."}`,
-        algorithm: replyDelivery.packet.algorithm,
-        status: clientDecrypt.status,
-        timestamp: replyDelivery.packet.timestamp
-      });
-    }
-
-    refreshAllViews();
+  function showProductFormError(message) {
+    elements.productFormValidation.classList.remove("is-hidden");
+    renderValidationMessage(elements.productFormValidation, false, message);
   }
 
-  async function sendClientMessage(rawMessage) {
-    if (transport.hasPendingPacket()) {
-      renderValidationNotice(
-        elements.clientKeyValidation,
-        false,
-        "Paket masih tertahan di Sniffer. Klik Forward Packet sebelum mengirim pesan baru."
-      );
+  function hideProductFormError() {
+    elements.productFormValidation.classList.add("is-hidden");
+    elements.productFormValidation.textContent = "";
+  }
+
+  function handleSaveBrandKey() {
+    const guard = assertAdminRole(uiState.session);
+    if (!guard.authorized) {
+      showProductFormError(guard.reason);
       return false;
     }
 
-    const message = String(rawMessage ?? "");
-    if (message.trim().length === 0) {
-      renderValidationNotice(
-        elements.clientKeyValidation,
-        false,
-        "Pesan tidak boleh kosong."
-      );
+    const validation = validateAdminKeyInput();
+    if (!validation.valid) {
       return false;
     }
 
-    if (message.length > MAX_MESSAGE_LENGTH) {
-      renderValidationNotice(
-        elements.clientKeyValidation,
-        false,
-        `Pesan melebihi batas maksimal ${MAX_MESSAGE_LENGTH} karakter.`
-      );
-      return false;
-    }
-
-    const keyValidation = updateClientKeyValidation();
-    if (!keyValidation.valid) {
-      return false;
-    }
-
-    const algorithm = getActiveAlgorithm();
-    const clientKey = elements.clientKeyInput.value;
-    const encrypted = encryptWithMode(algorithm, message, clientKey);
-
-    if (!encrypted.ok) {
-      renderValidationNotice(
-        elements.clientKeyValidation,
-        false,
-        encrypted.reason || "Gagal mengenkripsi pesan."
-      );
-      return false;
-    }
-
-    state.chatEntries.push({
-      sender: "CLIENT",
-      text: message,
-      algorithm,
-      status: transport.isInterceptEnabled() ? "INTERCEPTED" : "SENT",
-      timestamp: encrypted.timestamp
-    });
-
-    const transmission = await transport.sendPacket({
-      direction: "CLIENT_TO_BOT",
-      algorithm,
-      ciphertext: encrypted.ciphertext,
-      timestamp: encrypted.timestamp
-    });
-
-    if (transmission.intercepted) {
-      elements.snifferPayloadInput.value = transmission.packet.ciphertext;
-      refreshAllViews(transmission.packet);
-      return true;
-    }
-
-    persistCapturedPackets();
-    await processBotDelivery(transmission.packet);
+    registry.activeAlgorithm = elements.cipherSelect.value;
+    registry.activeBrandKey = elements.adminKeyInput.value;
+    elements.labTestKeyInput.value = registry.activeBrandKey;
+    persistAllState();
+    updateHeaderStatus();
+    renderValidationMessage(
+      elements.adminKeyValidation,
+      true,
+      `Kunci brand aktif disimpan (${registry.activeAlgorithm}).`
+    );
     return true;
   }
 
-  function handleCipherSelectionChange() {
-    if (!transport.hasPendingPacket()) {
-      const nextAlgorithm = getActiveAlgorithm();
-      const previousClientKey = elements.clientKeyInput.value;
-      const previousBotKey = elements.botKeyInput.value;
-      const defaultValueSet = new Set(Object.values(DEFAULT_KEYS));
-
-      if (defaultValueSet.has(previousClientKey)) {
-        const nextDefault = DEFAULT_KEYS[nextAlgorithm];
-        elements.clientKeyInput.value = nextDefault;
-        if (defaultValueSet.has(previousBotKey) && previousBotKey === previousClientKey) {
-          elements.botKeyInput.value = nextDefault;
-        }
-      }
-    }
-
-    updateClientKeyValidation();
-    refreshAnalytics(transport.getPendingPacket());
-  }
-
-  function handleTamperHint() {
-    const pending = transport.getPendingPacket();
-    if (!pending) {
+  function handleGenerateSingleProduct() {
+    const guard = assertAdminRole(uiState.session);
+    if (!guard.authorized) {
+      showProductFormError(guard.reason);
       return;
     }
 
-    const currentPayload = elements.snifferPayloadInput.value;
-    if (currentPayload.length === 0) {
+    const keyValidation = validateAdminKeyInput();
+    if (!keyValidation.valid) {
       return;
     }
 
-    let targetIndex = 0;
-    if (pending.algorithm === CIPHER_MODES.DYNAMIC_SUB && currentPayload.length >= 9) {
-      targetIndex = Math.min(
-        currentPayload.length - 1,
-        8 + Math.floor((currentPayload.length - 8) / 2)
-      );
-    } else {
-      targetIndex = Math.floor(currentPayload.length / 2);
-    }
-
-    const originalChar = currentPayload[targetIndex];
-    const replacementChar = mutateSingleCharacter(originalChar);
-    const mutatedPayload =
-      currentPayload.slice(0, targetIndex) +
-      replacementChar +
-      currentPayload.slice(targetIndex + 1);
-
-    elements.snifferPayloadInput.value = mutatedPayload;
-    elements.snifferStatus.textContent = `TAMPERED IN EDITOR — Indeks ${targetIndex} (${pending.algorithm === CIPHER_MODES.DYNAMIC_SUB ? "encBody" : "payload"}) diubah '${originalChar}' -> '${replacementChar}'. Klik Forward Packet.`;
-  }
-
-  async function handleForwardPending() {
-    const forwarded = await transport.forwardPendingPacket(elements.snifferPayloadInput.value);
-    if (!forwarded.ok) {
-      elements.snifferStatus.textContent = forwarded.reason || "Gagal meneruskan paket.";
-      return;
-    }
-
-    elements.snifferPayloadInput.value = "";
-    persistCapturedPackets();
-    await processBotDelivery(forwarded.packet);
-  }
-
-  async function handleReplayPacket() {
-    if (transport.hasPendingPacket()) {
-      elements.snifferStatus.textContent = "Teruskan paket tertahan terlebih dahulu sebelum melakukan Replay.";
-      return;
-    }
-
-    const snapshot = transport.createReplayPacketSnapshot();
-    if (!snapshot.ok) {
-      elements.snifferStatus.textContent = snapshot.reason;
-      return;
-    }
-
-    const replayedTransmission = await transport.sendPacket({
-      direction: "CLIENT_TO_BOT",
-      algorithm: snapshot.packet.algorithm,
-      ciphertext: snapshot.packet.ciphertext,
-      timestamp: snapshot.packet.timestamp,
-      replayed: true
+    const created = createProductTagRecord({
+      product: readProductFormInput(),
+      algorithm: elements.cipherSelect.value,
+      masterKey: elements.adminKeyInput.value
     });
 
-    persistCapturedPackets();
-    await processBotDelivery(replayedTransmission.packet);
+    if (!created.ok) {
+      showProductFormError(created.reason);
+      return;
+    }
+
+    hideProductFormError();
+    registry.activeAlgorithm = elements.cipherSelect.value;
+    registry.activeBrandKey = elements.adminKeyInput.value;
+    registry.products.push(created.record);
+    uiState.lastGeneratedRecord = created.record;
+    uiState.lastAvalancheSummary = computeLatestAvalancheText(
+      registry.products,
+      registry.activeAlgorithm
+    );
+    elements.labTamperInput.value = created.record.code;
+    elements.labTestKeyInput.value = registry.activeBrandKey;
+    elements.copyFeedback.textContent = "";
+
+    persistAllState();
+    updateHeaderStatus();
+    renderAdminViews();
   }
 
-  async function handleSendFiveSamples() {
-    if (transport.isInterceptEnabled() || transport.hasPendingPacket()) {
-      renderValidationNotice(
-        elements.clientKeyValidation,
-        false,
-        "Nonaktifkan Mode Intercept dan selesaikan paket tertahan sebelum mengirim 5x sampel trafik."
-      );
+  function handleGenerateFiveBatch() {
+    const guard = assertAdminRole(uiState.session);
+    if (!guard.authorized) {
+      showProductFormError(guard.reason);
       return;
     }
 
-    const validation = updateClientKeyValidation();
-    if (!validation.valid) {
+    const keyValidation = validateAdminKeyInput();
+    if (!keyValidation.valid) {
       return;
     }
 
-    elements.btnSample5x.disabled = true;
-    try {
-      for (const sampleText of TRAFFIC_SAMPLE_MESSAGES) {
-        await sendClientMessage(sampleText);
-      }
-      refreshAnalytics();
-    } finally {
-      elements.btnSample5x.disabled = false;
+    const batchResult = createBatchProductRecords({
+      baseProduct: readProductFormInput(),
+      algorithm: elements.cipherSelect.value,
+      masterKey: elements.adminKeyInput.value,
+      count: 5
+    });
+
+    if (!batchResult.ok) {
+      showProductFormError(batchResult.reason);
+      return;
     }
+
+    hideProductFormError();
+    registry.activeAlgorithm = elements.cipherSelect.value;
+    registry.activeBrandKey = elements.adminKeyInput.value;
+    registry.products.push(...batchResult.records);
+    const newest = batchResult.records[batchResult.records.length - 1];
+    uiState.lastGeneratedRecord = newest;
+    uiState.lastAvalancheSummary = computeLatestAvalancheText(
+      registry.products,
+      registry.activeAlgorithm
+    );
+    elements.labTamperInput.value = newest.code;
+    elements.labTestKeyInput.value = registry.activeBrandKey;
+    elements.copyFeedback.textContent = "";
+
+    persistAllState();
+    updateHeaderStatus();
+    renderAdminViews();
   }
 
-  function handleRunBruteForce() {
-    const packets = transport.getCapturedPackets();
-    const pending = transport.getPendingPacket();
-    const targetPacket =
-      pending ||
-      transport.getLastClientPacket() ||
-      packets[packets.length - 1] ||
-      null;
-
-    if (!targetPacket) {
-      state.lastBruteForceResult = null;
-      renderBruteForceOutput(elements.bruteforceOutput, null);
+  function handleCipherModeChange() {
+    const guard = assertAdminRole(uiState.session);
+    if (!guard.authorized) {
       return;
     }
 
-    state.lastBruteForceAlgorithm = targetPacket.algorithm;
-    state.lastBruteForceResult = runCaesarBruteForce(targetPacket.ciphertext);
+    const nextAlgorithm = elements.cipherSelect.value;
+    const defaultSet = new Set(Object.values(DEFAULT_KEYS));
+    if (defaultSet.has(elements.adminKeyInput.value)) {
+      elements.adminKeyInput.value = DEFAULT_KEYS[nextAlgorithm];
+    }
+
+    registry.activeAlgorithm = nextAlgorithm;
+    const validation = validateAdminKeyInput();
+    if (validation.valid) {
+      registry.activeBrandKey = elements.adminKeyInput.value;
+      elements.labTestKeyInput.value = registry.activeBrandKey;
+      persistAllState();
+      updateHeaderStatus();
+    }
+
+    uiState.lastAvalancheSummary = computeLatestAvalancheText(registry.products, nextAlgorithm);
+    refreshLabAnalytics();
+  }
+
+  function handleLabTamper(deltaStep) {
+    const raw = elements.labTamperInput.value.trim();
+    if (!raw) {
+      return;
+    }
+
+    const parsed = parseTagCode(raw);
+    if (!parsed.ok) {
+      return;
+    }
+
+    const { prefix, payload, algorithm } = parsed;
+    let targetIndex = Math.floor(payload.length / 2);
+
+    if (algorithm === CIPHER_MODES.DYNAMIC_SUB && payload.length >= 9) {
+      // Pastikan mutasi selalu berada pada bagian encBody (indeks >= 8)
+      targetIndex = Math.min(payload.length - 1, 8 + Math.floor((payload.length - 8) / 2));
+    }
+
+    const originalChar = payload[targetIndex];
+    const mutatedChar = mutateCharacterByDelta(originalChar, deltaStep);
+    const nextPayload =
+      payload.slice(0, targetIndex) + mutatedChar + payload.slice(targetIndex + 1);
+
+    elements.labTamperInput.value = prefix + nextPayload;
+  }
+
+  function handleLabRunVerify() {
+    const guard = assertAdminRole(uiState.session);
+    if (!guard.authorized) {
+      return;
+    }
+
+    const result = integrityGuard.verifyProductCode({
+      code: elements.labTamperInput.value,
+      key: elements.labTestKeyInput.value,
+      recordClaim: true
+    });
+
+    if (result.ok && result.status === "AUTHENTIC") {
+      markCatalogProductClaimed(registry.products, elements.labTamperInput.value, result.claimedAt);
+    }
+
+    uiState.lastLabVerifyResult = result;
+    persistAllState();
+    renderAdminViews();
+  }
+
+  function handleLabBruteForce() {
+    const targetCode =
+      elements.labTamperInput.value.trim() ||
+      findLatestCodeByAlgorithm(registry.products, CIPHER_MODES.CAESAR) ||
+      uiState.lastGeneratedRecord?.code ||
+      "";
+
+    if (!targetCode) {
+      uiState.lastBruteForceResult = null;
+      renderBruteForceOutput(elements.labBruteforceOutput, null, CIPHER_MODES.CAESAR);
+      return;
+    }
+
+    const parsed = parseTagCode(targetCode);
+    uiState.lastBruteForceAlgorithm = parsed.ok ? parsed.algorithm : CIPHER_MODES.CAESAR;
+    uiState.lastBruteForceResult = runCaesarBruteForce(targetCode);
     renderBruteForceOutput(
-      elements.bruteforceOutput,
-      state.lastBruteForceResult,
-      state.lastBruteForceAlgorithm
+      elements.labBruteforceOutput,
+      uiState.lastBruteForceResult,
+      uiState.lastBruteForceAlgorithm
     );
   }
 
-  function handleExportJson() {
-    const packets = transport.getCapturedPackets();
-    const jsonContent = exportPacketsAsJson(packets);
-    renderStoragePreview(elements.storagePreview, jsonContent);
+  function handleBuyerVerify() {
+    const rawCode = elements.buyerCodeInput.value;
+    const keyToUse = elements.buyerKeyInput.value;
 
-    const blob = new Blob([jsonContent], { type: "application/json" });
-    const downloadUrl = URL.createObjectURL(blob);
+    const result = integrityGuard.verifyProductCode({
+      code: rawCode,
+      key: keyToUse,
+      recordClaim: true
+    });
+
+    if (result.ok && result.status === "AUTHENTIC") {
+      markCatalogProductClaimed(registry.products, rawCode, result.claimedAt);
+    }
+
+    uiState.lastBuyerVerifyResult = result;
+    registry.verificationHistory.push({
+      status: result.status,
+      summary: result.product
+        ? `${result.product.name} (${result.product.serial})`
+        : result.reason,
+      checkedAt: Date.now()
+    });
+
+    persistAllState();
+    renderBuyerViews();
+  }
+
+  async function copyTextWithFeedback(textToCopy, feedbackEl) {
+    if (!textToCopy) {
+      return;
+    }
+
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(textToCopy);
+      } else {
+        fallbackCopyText(textToCopy);
+      }
+      if (feedbackEl) {
+        feedbackEl.textContent = "Tersalin";
+        setTimeout(() => {
+          feedbackEl.textContent = "";
+        }, 1800);
+      }
+    } catch {
+      fallbackCopyText(textToCopy);
+      if (feedbackEl) {
+        feedbackEl.textContent = "Tersalin";
+      }
+    }
+  }
+
+  function handleExportJson() {
+    const guard = assertAdminRole(uiState.session);
+    if (!guard.authorized) {
+      return;
+    }
+
+    const content = exportRegistryAsJson(registry);
+    elements.storagePreview.textContent = content;
+
+    const blob = new Blob([content], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.href = downloadUrl;
-    link.download = `cipherchat-packets-${Date.now()}.json`;
+    link.href = url;
+    link.download = `veriseal-registry-${Date.now()}.json`;
     document.body.appendChild(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(downloadUrl);
+    URL.revokeObjectURL(url);
   }
 
-  async function handleImportFileSelection(event) {
+  async function handleImportJsonFile(event) {
+    const guard = assertAdminRole(uiState.session);
+    if (!guard.authorized) {
+      return;
+    }
+
     const file = event.target.files?.[0];
     if (!file) {
       return;
@@ -497,181 +565,213 @@ function initializeApp() {
 
     try {
       const text = await file.text();
-      const imported = parseImportedPacketsJson(text);
-      if (!imported.ok) {
-        renderStoragePreview(elements.storagePreview, `ERROR IMPORT: ${imported.reason}`);
-        state.botLogEntries.push({
-          status: "IMPORT_ERROR",
-          message: imported.reason,
-          timestamp: Date.now()
-        });
-        renderBotLog(elements.botLog, state.botLogEntries);
+      const parsed = parseImportedRegistryJson(text);
+      if (!parsed.ok) {
+        elements.storagePreview.textContent = `ERROR IMPORT: ${parsed.reason}`;
         return;
       }
 
-      transport.hydratePackets(imported.packets);
-      integrityGuard.resetReplayCache();
-      rehydrateReplayTokensFromPackets(imported.packets);
-      persistCapturedPackets();
-      rebuildChatPreviewFromPackets(imported.packets);
-      renderStoragePreview(elements.storagePreview, inspectStorageRaw());
-      refreshAllViews();
+      Object.assign(registry, parsed.state);
+      integrityGuard.hydrateClaimedTokens(registry.claimedTokens);
+      uiState.lastGeneratedRecord = registry.products[registry.products.length - 1] ?? null;
+      uiState.lastAvalancheSummary = computeLatestAvalancheText(
+        registry.products,
+        registry.activeAlgorithm
+      );
+      persistAllState();
+      syncAdminControlsFromRegistry();
+      updateHeaderStatus();
+      renderAdminViews();
+      elements.storagePreview.textContent = inspectRegistryRaw();
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      renderStoragePreview(elements.storagePreview, `ERROR IMPORT: ${reason}`);
+      const msg = error instanceof Error ? error.message : String(error);
+      elements.storagePreview.textContent = `ERROR IMPORT: ${msg}`;
     }
   }
 
-  function handleClearStorage() {
-    clearEncryptedPackets();
-    transport.clearPackets();
-    integrityGuard.resetReplayCache();
-    botEngine.resetState();
-    state.chatEntries = [];
-    state.botLogEntries = [];
-    state.lastSecurityStatus = "IDLE";
-    state.lastBruteForceResult = null;
-    elements.snifferPayloadInput.value = "";
-    renderStoragePreview(elements.storagePreview, inspectStorageRaw());
-    refreshAllViews();
-  }
-
-  function rehydrateReplayTokensFromPackets(packets) {
-    const botKey = elements.botKeyInput.value;
-    for (const packet of packets) {
-      if (
-        packet.direction === "CLIENT_TO_BOT" &&
-        packet.algorithm === CIPHER_MODES.DYNAMIC_SUB &&
-        packet.status === "VERIFIED"
-      ) {
-        integrityGuard.verifyAndDecrypt({
-          algorithm: packet.algorithm,
-          ciphertext: packet.ciphertext,
-          key: botKey
-        });
-      }
-    }
-  }
-
-  function rebuildChatPreviewFromPackets(packets) {
-    const activeKey = elements.clientKeyInput.value;
-    const restoredChat = [];
-
-    for (const packet of packets) {
-      const attempt = decryptWithMode(packet.algorithm, packet.ciphertext, activeKey);
-      const sender = packet.direction === "CLIENT_TO_BOT" ? "CLIENT" : "BOT";
-      restoredChat.push({
-        sender: attempt.ok ? sender : "SYSTEM",
-        text: attempt.ok
-          ? attempt.plaintext
-          : `[Ciphertext tersimpan (${packet.packetId}) — tidak dapat didekripsi dengan kunci aktif saat ini]`,
-        algorithm: packet.algorithm,
-        status: packet.status,
-        timestamp: packet.timestamp
-      });
-    }
-
-    state.chatEntries = restoredChat;
-  }
-
-  function hydrateInitialStorage() {
-    const loaded = loadEncryptedPackets();
-    if (loaded.recoveredFromCorruption) {
-      state.botLogEntries.push({
-        status: "STORAGE_RECOVERED",
-        message: loaded.reason,
-        timestamp: Date.now()
-      });
-      renderStoragePreview(elements.storagePreview, `PEMULIHAN AMAN: ${loaded.reason}`);
-    }
-
-    if (loaded.packets.length > 0) {
-      transport.hydratePackets(loaded.packets);
-      rehydrateReplayTokensFromPackets(loaded.packets);
-      rebuildChatPreviewFromPackets(loaded.packets);
-      renderStoragePreview(elements.storagePreview, inspectStorageRaw());
-    }
-  }
-
-  // Binding Event Listeners
-  elements.cipherSelect.addEventListener("change", handleCipherSelectionChange);
-  elements.clientKeyInput.addEventListener("input", updateClientKeyValidation);
-  elements.chatInput.addEventListener("input", updateCharCounter);
-  elements.chatInput.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      handleSendAction();
-    }
-  });
-
-  async function handleSendAction() {
-    const text = elements.chatInput.value;
-    const sent = await sendClientMessage(text);
-    if (sent) {
-      elements.chatInput.value = "";
-      updateCharCounter();
-    }
-  }
-
-  elements.btnSend.addEventListener("click", handleSendAction);
-  elements.btnSample5x.addEventListener("click", handleSendFiveSamples);
-
-  elements.quickCmdContainer.addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-command]");
-    if (!button) {
+  function handleResetAllData() {
+    const guard = assertAdminRole(uiState.session);
+    if (!guard.authorized) {
       return;
     }
-    const commandText = button.getAttribute("data-command") || "";
-    elements.chatInput.value = commandText;
-    updateCharCounter();
-    handleSendAction();
+
+    clearRegistryState();
+    const fresh = createDefaultRegistryState();
+    Object.assign(registry, fresh);
+    integrityGuard.resetClaimedTokens();
+
+    uiState.lastGeneratedRecord = null;
+    uiState.lastAvalancheSummary = "Avalanche: -- (buat minimal 2 kode untuk membandingkan)";
+    uiState.lastBruteForceResult = null;
+    uiState.lastLabVerifyResult = null;
+    uiState.lastBuyerVerifyResult = null;
+    elements.labTamperInput.value = "";
+    elements.buyerCodeInput.value = "";
+
+    syncAdminControlsFromRegistry();
+    updateHeaderStatus();
+    renderAdminViews();
+    elements.storagePreview.textContent = inspectRegistryRaw();
+  }
+
+  // Event Binding: Login & Logout
+  elements.btnFillAdmin.addEventListener("click", () => {
+    const adminAcc = DEMO_ACCOUNTS.find((acc) => acc.role === ROLES.ADMIN);
+    if (adminAcc) {
+      elements.loginUsername.value = adminAcc.username;
+      elements.loginPassword.value = adminAcc.password;
+      elements.loginError.classList.add("is-hidden");
+    }
   });
 
-  elements.interceptToggle.addEventListener("change", () => {
-    transport.setInterceptEnabled(elements.interceptToggle.checked);
-    refreshSnifferControls();
+  elements.btnFillBuyer.addEventListener("click", () => {
+    const buyerAcc = DEMO_ACCOUNTS.find((acc) => acc.role === ROLES.BUYER);
+    if (buyerAcc) {
+      elements.loginUsername.value = buyerAcc.username;
+      elements.loginPassword.value = buyerAcc.password;
+      elements.loginError.classList.add("is-hidden");
+    }
   });
 
-  elements.btnTamperHint.addEventListener("click", handleTamperHint);
-  elements.btnForwardPacket.addEventListener("click", handleForwardPending);
-  elements.btnReplayPacket.addEventListener("click", handleReplayPacket);
-  elements.btnRunFreq.addEventListener("click", () => refreshAnalytics());
-  elements.btnRunBruteforce.addEventListener("click", handleRunBruteForce);
+  elements.loginForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const auth = loginWithCredentials(elements.loginUsername.value, elements.loginPassword.value);
+    if (!auth.ok) {
+      elements.loginError.classList.remove("is-hidden");
+      elements.loginError.textContent = auth.reason;
+      return;
+    }
 
-  elements.btnSyncKeys.addEventListener("click", () => {
-    elements.botKeyInput.value = elements.clientKeyInput.value;
-    state.botLogEntries.push({
-      status: "KEY_SYNCED",
-      message: "Kunci Bot disamakan dengan kunci Client saat ini.",
-      timestamp: Date.now()
-    });
-    renderBotLog(elements.botLog, state.botLogEntries);
+    elements.loginError.classList.add("is-hidden");
+    elements.loginPassword.value = "";
+    uiState.session = auth.session;
+    switchActiveRoleView();
+  });
+
+  elements.btnLogout.addEventListener("click", () => {
+    logoutSession();
+    uiState.session = null;
+    uiState.lastBuyerVerifyResult = null;
+    switchActiveRoleView();
+  });
+
+  // Event Binding: Admin Tabs
+  elements.tabBtnGenerator.addEventListener("click", () => switchAdminTab("generator"));
+  elements.tabBtnCatalog.addEventListener("click", () => switchAdminTab("catalog"));
+  elements.tabBtnLab.addEventListener("click", () => switchAdminTab("lab"));
+
+  // Event Binding: Admin Tab 1 (Generator)
+  elements.presetContainer.addEventListener("click", (event) => {
+    const btn = event.target.closest("button[data-preset]");
+    if (!btn) {
+      return;
+    }
+    const preset = PRODUCT_PRESETS[btn.getAttribute("data-preset")];
+    if (!preset) {
+      return;
+    }
+    elements.productNameInput.value = preset.name;
+    elements.productCategorySelect.value = preset.category;
+    elements.productSerialInput.value = preset.serial;
+    elements.productBatchInput.value = preset.batch;
+    elements.productPriceInput.value = preset.price;
+    hideProductFormError();
+  });
+
+  elements.cipherSelect.addEventListener("change", handleCipherModeChange);
+  elements.adminKeyInput.addEventListener("input", validateAdminKeyInput);
+  elements.btnSaveKey.addEventListener("click", handleSaveBrandKey);
+  elements.btnGenerateCode.addEventListener("click", handleGenerateSingleProduct);
+  elements.btnGenerateBatch.addEventListener("click", handleGenerateFiveBatch);
+  elements.btnCopyTagCode.addEventListener("click", () => {
+    copyTextWithFeedback(uiState.lastGeneratedRecord?.code || "", elements.copyFeedback);
+  });
+
+  // Event Binding: Admin Tab 2 (Catalog & Storage)
+  elements.catalogTableBody.addEventListener("click", (event) => {
+    const copyBtn = event.target.closest("button[data-copy-code]");
+    if (!copyBtn) {
+      return;
+    }
+    const code = copyBtn.getAttribute("data-copy-code") || "";
+    copyTextWithFeedback(code, null);
+    const prevText = copyBtn.textContent;
+    copyBtn.textContent = "Tersalin";
+    setTimeout(() => {
+      copyBtn.textContent = prevText;
+    }, 1500);
   });
 
   elements.btnInspectStorage.addEventListener("click", () => {
-    renderStoragePreview(elements.storagePreview, inspectStorageRaw());
+    elements.storagePreview.textContent = inspectRegistryRaw();
   });
   elements.btnExportJson.addEventListener("click", handleExportJson);
   elements.btnImportJson.addEventListener("click", () => {
     elements.importFileInput.value = "";
     elements.importFileInput.click();
   });
-  elements.importFileInput.addEventListener("change", handleImportFileSelection);
-  elements.btnClearStorage.addEventListener("click", handleClearStorage);
+  elements.importFileInput.addEventListener("change", handleImportJsonFile);
+  elements.btnResetData.addEventListener("click", handleResetAllData);
 
-  // Inisialisasi state awal
-  hydrateInitialStorage();
-  updateClientKeyValidation();
-  updateCharCounter();
-  refreshAllViews();
+  // Event Binding: Admin Tab 3 (Attack Lab)
+  elements.btnLabFreq.addEventListener("click", refreshLabAnalytics);
+  elements.btnLabBruteforce.addEventListener("click", handleLabBruteForce);
+  elements.btnLabLoadLatest.addEventListener("click", () => {
+    const latest = registry.products[registry.products.length - 1];
+    if (latest) {
+      elements.labTamperInput.value = latest.code;
+    }
+  });
+  elements.btnLabTamper.addEventListener("click", () => handleLabTamper(1));
+  elements.btnLabTamper47.addEventListener("click", () => handleLabTamper(47));
+  elements.btnLabVerify.addEventListener("click", handleLabRunVerify);
+
+  // Event Binding: Buyer Portal
+  elements.btnVerifyCode.addEventListener("click", handleBuyerVerify);
+  elements.btnClearBuyer.addEventListener("click", () => {
+    elements.buyerCodeInput.value = "";
+    uiState.lastBuyerVerifyResult = null;
+    renderBuyerViews();
+  });
+  elements.btnBuyerResetKey.addEventListener("click", syncBuyerKeyToBrand);
+
+  // Inisialisasi awal
+  if (loaded.recoveredFromCorruption) {
+    elements.storagePreview.textContent = `PEMULIHAN AMAN: ${loaded.reason}`;
+  }
+  switchAdminTab("generator");
+  switchActiveRoleView();
 }
 
-function mutateSingleCharacter(char) {
+function mutateCharacterByDelta(char, deltaStep) {
   if (isPrintableAsciiChar(char)) {
-    const nextIndex = safeMod(charToIndex(char) + 1, 95);
-    return indexToChar(nextIndex);
+    return indexToChar(safeMod(charToIndex(char) + deltaStep, CHARSET_SIZE));
   }
   return char === "X" ? "Y" : "X";
 }
 
-document.addEventListener("DOMContentLoaded", initializeApp);
+function findLatestCodeByAlgorithm(products, algorithm) {
+  for (let index = products.length - 1; index >= 0; index -= 1) {
+    if (products[index].algorithm === algorithm) {
+      return products[index].code;
+    }
+  }
+  return null;
+}
+
+function fallbackCopyText(text) {
+  const temp = document.createElement("textarea");
+  temp.value = text;
+  temp.setAttribute("readonly", "");
+  temp.style.position = "fixed";
+  temp.style.left = "-9999px";
+  document.body.appendChild(temp);
+  temp.select();
+  try {
+    document.execCommand("copy");
+  } finally {
+    temp.remove();
+  }
+}
+
+document.addEventListener("DOMContentLoaded", initializeVeriSealApp);

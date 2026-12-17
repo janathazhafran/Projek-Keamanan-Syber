@@ -1,62 +1,56 @@
 /**
  * @fileoverview Simulasi serangan Brute Force otomatis untuk Caesar Cipher (26 shift)
- * beserta pengukuran durasi eksekusi riil (ms) dan skor keterbacaan kandidat plaintext.
+ * pada kode tag produk VeriSeal, lengkap dengan durasi eksekusi riil (ms) dan skor keterbacaan.
  * Murni logika tanpa ketergantungan DOM.
  */
 
 import { decryptCaesar } from "../crypto/caesar.js";
+import { stripProtocolPrefix } from "../crypto/cipherFactory.js";
 
 const ALPHABET_SHIFTS = 26;
 
-const COMMON_HELPDESK_TOKENS = [
-  "help",
-  "saldo",
-  "tiket",
-  "simpan",
-  "vault",
-  "reset",
-  "pin",
-  "rp",
-  "aman",
-  "status",
-  "aktif",
-  "halo",
-  "kunci",
-  "sandi",
-  "bot",
-  "yang",
-  "dan",
-  "atau",
-  "untuk",
-  "dari",
-  "ini",
-  "itu",
-  "the",
-  "and"
+const LUXURY_PRODUCT_TOKENS = [
+  "\"p\":",
+  "\"c\":",
+  "\"sn\":",
+  "\"b\":",
+  "\"pr\":",
+  "\"ts\":",
+  "sepatu",
+  "tas",
+  "jam",
+  "tangan",
+  "aksesori",
+  "jordan",
+  "hermes",
+  "rolex",
+  "submariner",
+  "birkin",
+  "batch",
+  "rp"
 ];
 
 const VOWELS = new Set(["a", "i", "u", "e", "o"]);
 
 /**
- * Menjalankan serangan exhaustive search pada seluruh 26 kemungkinan shift Caesar
- * dan mengurutkan kandidat berdasarkan skor keterbacaan bahasa Indonesia/Inggris.
+ * Menjalankan exhaustive search pada 26 kemungkinan shift Caesar terhadap payload kode tag.
  *
- * @param {string} ciphertext Teks tersandi yang tertangkap di Sniffer.
+ * @param {string} rawCode Kode tag produk (berprefix atau mentah).
  * @returns {{
  *   durationMs: number,
  *   bestShift: number,
  *   bestCandidate: string,
  *   bestScore: number,
  *   candidates: Array<{ shift: number, plaintext: string, score: number, isRecommended: boolean }>
- * }} Hasil lengkap simulasi 26 percobaan shift.
+ * }} Hasil simulasi 26 percobaan shift.
  */
-export function runCaesarBruteForce(ciphertext) {
-  const source = String(ciphertext ?? "");
+export function runCaesarBruteForce(rawCode) {
+  const payload = stripProtocolPrefix(rawCode);
   const startTime = getHighResTimestamp();
 
   const rawCandidates = [];
   for (let shift = 0; shift < ALPHABET_SHIFTS; shift += 1) {
-    const candidatePlaintext = decryptCaesar(source, shift);
+    const candidatePlaintext = decryptCaesar(payload, shift);
     const score = scoreReadability(candidatePlaintext);
     rawCandidates.push({
       shift,
@@ -104,14 +98,14 @@ function scoreReadability(text) {
   const lower = text.toLowerCase();
   let score = 0;
 
-  for (const keyword of COMMON_HELPDESK_TOKENS) {
-    if (lower.includes(keyword)) {
-      score += 25 + keyword.length * 3;
+  for (const token of LUXURY_PRODUCT_TOKENS) {
+    if (lower.includes(token)) {
+      score += 30 + token.length * 4;
     }
   }
 
-  if (lower.startsWith("/")) {
-    score += 10;
+  if (text.includes('{"p":"')) {
+    score += 120;
   }
 
   let letterCount = 0;

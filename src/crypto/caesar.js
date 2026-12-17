@@ -1,7 +1,7 @@
 /**
- * @fileoverview Pembanding 1: Caesar Cipher klasik (alfabet A-Z, mod 26).
- * Karakter non-alfabet (angka, spasi, simbol) dibiarkan passthrough untuk
- * mendemonstrasikan celah Format Leakage pada Sniffer.
+ * @fileoverview Pembanding 1: Caesar Cipher klasik (alfabet A-Z, mod 26, case-preserving).
+ * Huruf besar/kecil dipertahankan agar key JSON terdekripsi tetap lowercase, sedangkan
+ * angka, spasi, dan simbol dibiarkan passthrough untuk mendemonstrasikan Format Leakage.
  */
 
 import { safeMod } from "./charset.js";
@@ -13,7 +13,7 @@ const LOWER_A_CODE = 97;
 const LOWER_Z_CODE = 122;
 
 /**
- * Memvalidasi kunci Caesar Cipher (harus bilangan bulat dan bukan kelipatan 26).
+ * Memvalidasi kunci Caesar Cipher (wajib bilangan bulat dan bukan kelipatan 26).
  *
  * @param {string|number} rawKey Input kunci geseran dari pengguna.
  * @returns {{ valid: boolean, normalizedKey: number|null, message: string }} Hasil validasi.
@@ -61,25 +61,25 @@ export function validateCaesarKey(rawKey) {
 }
 
 /**
- * Mengenkripsi plaintext dengan Caesar Cipher klasik pada alfabet A-Z.
+ * Mengenkripsi plaintext dengan Caesar Cipher klasik (case-preserving A-Z / a-z).
  * Rumus: C_i = (P_i + K) mod 26
- * Karakter non-alfabet dilewatkan apa adanya (passthrough).
+ * Karakter non-alfabet dibiarkan passthrough.
  *
- * @param {string} plaintext Pesan asli yang akan dienkripsi.
+ * @param {string} plaintext Teks asli.
  * @param {number} shift Nilai geseran integer K.
- * @returns {string} Ciphertext hasil substitusi geser mod 26.
+ * @returns {string} Ciphertext Caesar mod 26.
  */
 export function encryptCaesar(plaintext, shift) {
   return shiftAlphabetText(String(plaintext ?? ""), shift);
 }
 
 /**
- * Mendekripsi ciphertext Caesar Cipher klasik pada alfabet A-Z.
+ * Mendekripsi ciphertext Caesar Cipher klasik (case-preserving A-Z / a-z).
  * Rumus: P_i = ((C_i - K) mod 26 + 26) mod 26
- * Karakter non-alfabet dilewatkan apa adanya (passthrough).
+ * Karakter non-alfabet dibiarkan passthrough.
  *
- * @param {string} ciphertext Teks terenkripsi Caesar.
- * @param {number} shift Nilai geseran integer K yang digunakan saat enkripsi.
+ * @param {string} ciphertext Teks tersandi Caesar.
+ * @param {number} shift Nilai geseran integer K.
  * @returns {string} Plaintext hasil pemulihan.
  */
 export function decryptCaesar(ciphertext, shift) {

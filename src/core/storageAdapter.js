@@ -1,127 +1,127 @@
 /**
- * @fileoverview Adapter penyimpanan terenkripsi di `localStorage` beserta fitur
- * Export & Import JSON dengan pemulihan defensif terhadap data korup (SYS-10).
- * Hanya menyimpan ciphertext & metadata paket, tidak pernah menyimpan plaintext atau kunci.
+ * @fileoverview Adapter penyimpanan persisten VeriSeal di `localStorage` beserta
+ * fitur Export/Import JSON dan pemulihan defensif terhadap storage korup (SYS-07).
+ * Menyimpan konfigurasi kunci brand aktif, katalog produk, token klaim anti-kloning,
+ * dan riwayat pengecekan pembeli.
  */
 
-import { isValidEnvelopeRecord } from "../crypto/cipherFactory.js";
+import { CIPHER_MODES, DEFAULT_KEYS } from "../crypto/cipherFactory.js";
 
-export const STORAGE_KEY = "cipherchat_encrypted_packets_v1";
-const EXPORT_SCHEMA_VERSION = 1;
+export const REGISTRY_STORAGE_KEY = "veriseal_registry_state_v1";
+const SCHEMA_VERSION = 1;
 
 /**
- * Menyimpan daftar envelope terenkripsi ke `localStorage`.
+ * Membentuk state default bersih saat aplikasi pertama dibuka atau direset.
  *
- * @param {object[]} packets Array record envelope terenkripsi.
- * @param {Storage} [storage] Implementasi Storage (default `window.localStorage`).
- * @returns {{ ok: boolean, count: number, reason?: string }} Status penyimpanan.
+ * @returns {object} State awal registry.
  */
-export function saveEncryptedPackets(packets, storage = getDefaultStorage()) {
+export function createDefaultRegistryState() {
+  return {
+    version: SCHEMA_VERSION,
+    updatedAt: Date.now(),
+    activeAlgorithm: CIPHER_MODES.DYNAMIC_SUB,
+    activeBrandKey: DEFAULT_KEYS[CIPHER_MODES.DYNAMIC_SUB],
+    products: [],
+    claimedTokens: [],
+    verificationHistory: []
+  };
+}
+
+/**
+ * Menyimpan seluruh state registry ke `localStorage` secara defensif.
+ *
+ * @param {object} state State aplikasi VeriSeal.
+ * @param {Storage} [storage] Implementasi Storage.
+ * @returns {{ ok: boolean, reason?: string }} Status penyimpanan.
+ */
+export function saveRegistryState(state, storage = getDefaultStorage()) {
   if (!storage) {
-    return { ok: false, count: 0, reason: "localStorage tidak tersedia di environment ini." };
+    return { ok: false, reason: "localStorage tidak tersedia." };
   }
 
   try {
-    const sanitized = Array.isArray(packets) ? packets.filter(isValidEnvelopeRecord) : [];
-    const payload = JSON.stringify({
-      version: EXPORT_SCHEMA_VERSION,
-      updatedAt: Date.now(),
-      packets: sanitized
-    });
-    storage.setItem(STORAGE_KEY, payload);
-    return { ok: true, count: sanitized.length };
+    const sanitized = sanitizeRegistryState(state);
+    sanitized.updatedAt = Date.now();
+    storage.setItem(REGISTRY_STORAGE_KEY, JSON.stringify(sanitized));
+    return { ok: true };
   } catch (error) {
     return {
       ok: false,
-      count: 0,
       reason: `Gagal menyimpan ke storage: ${error instanceof Error ? error.message : String(error)}`
     };
   }
 }
 
 /**
- * Memuat daftar envelope terenkripsi dari `localStorage` dengan pemulihan aman jika korup.
+ * Memuat state registry dari `localStorage` dan memulihkan state aman jika korup (SYS-07).
  *
- * @param {Storage} [storage] Implementasi Storage (default `window.localStorage`).
- * @returns {{ ok: boolean, packets: object[], recoveredFromCorruption: boolean, reason?: string }} Hasil pembacaan.
+ * @param {Storage} [storage] Implementasi Storage.
+ * @returns {{ ok: boolean, state: object, recoveredFromCorruption: boolean, reason?: string }} Hasil pembacaan.
  */
-export function loadEncryptedPackets(storage = getDefaultStorage()) {
+export function loadRegistryState(storage = getDefaultStorage()) {
   if (!storage) {
     return {
       ok: false,
-      packets: [],
+      state: createDefaultRegistryState(),
       recoveredFromCorruption: false,
       reason: "localStorage tidak tersedia."
     };
   }
 
   try {
-    const raw = storage.getItem(STORAGE_KEY);
+    const raw = storage.getItem(REGISTRY_STORAGE_KEY);
     if (!raw) {
-      return { ok: true, packets: [], recoveredFromCorruption: false };
-    }
-
-    const parsed = JSON.parse(raw);
-    const rawList = Array.isArray(parsed)
-      ? parsed
-      : parsed && typeof parsed === "object" && Array.isArray(parsed.packets)
-        ? parsed.packets
-        : null;
-
-    if (rawList === null) {
-      storage.removeItem(STORAGE_KEY);
       return {
-        ok: false,
-        packets: [],
-        recoveredFromCorruption: true,
-        reason: "Struktur data localStorage korup dan telah dipulihkan ke state kosong."
+        ok: true,
+        state: createDefaultRegistryState(),
+        recoveredFromCorruption: false
       };
     }
 
-    const validPackets = rawList.filter(isValidEnvelopeRecord);
-    if (validPackets.length !== rawList.length) {
-      saveEncryptedPackets(validPackets, storage);
+    const parsed = JSON.parse(raw);
+    if (!isValidRegistryObject(parsed)) {
+      storage.removeItem(REGISTRY_STORAGE_KEY);
       return {
-        ok: true,
-        packets: validPackets,
+        ok: false,
+        state: createDefaultRegistryState(),
         recoveredFromCorruption: true,
-        reason: "Sebagian entri storage tidak valid dan telah dibersihkan secara aman."
+        reason: "Struktur data localStorage korup dan dipulihkan ke state awal yang aman."
       };
     }
 
     return {
       ok: true,
-      packets: validPackets,
+      state: sanitizeRegistryState(parsed),
       recoveredFromCorruption: false
     };
   } catch {
     try {
-      storage.removeItem(STORAGE_KEY);
+      storage.removeItem(REGISTRY_STORAGE_KEY);
     } catch {
-      // Abaikan error sekunder saat pembersihan storage korup.
+      // Abaikan error sekunder saat pembersihan.
     }
     return {
       ok: false,
-      packets: [],
+      state: createDefaultRegistryState(),
       recoveredFromCorruption: true,
-      reason: "JSON pada localStorage rusak (corrupted storage) dan otomatis dipulihkan."
+      reason: "Data JSON di localStorage rusak (corrupted storage) dan otomatis dipulihkan."
     };
   }
 }
 
 /**
- * Menghapus seluruh data paket terenkripsi di `localStorage`.
+ * Menghapus seluruh isi registry dari `localStorage`.
  *
  * @param {Storage} [storage] Implementasi Storage.
  * @returns {{ ok: boolean, reason?: string }} Status penghapusan.
  */
-export function clearEncryptedPackets(storage = getDefaultStorage()) {
+export function clearRegistryState(storage = getDefaultStorage()) {
   if (!storage) {
     return { ok: false, reason: "localStorage tidak tersedia." };
   }
 
   try {
-    storage.removeItem(STORAGE_KEY);
+    storage.removeItem(REGISTRY_STORAGE_KEY);
     return { ok: true };
   } catch (error) {
     return {
@@ -132,20 +132,40 @@ export function clearEncryptedPackets(storage = getDefaultStorage()) {
 }
 
 /**
- * Membentuk string JSON terformat rapi untuk Export file backup ciphertext.
+ * Mengembalikan string JSON mentah dari `localStorage` untuk panel inspeksi.
  *
- * @param {object[]} packets Daftar envelope terenkripsi.
- * @returns {string} JSON string siap unduh.
+ * @param {Storage} [storage] Implementasi Storage.
+ * @returns {string} JSON terformat atau status kosong/peringatan.
  */
-export function exportPacketsAsJson(packets) {
-  const validPackets = Array.isArray(packets) ? packets.filter(isValidEnvelopeRecord) : [];
+export function inspectRegistryRaw(storage = getDefaultStorage()) {
+  if (!storage) {
+    return "localStorage tidak tersedia.";
+  }
+
+  try {
+    const raw = storage.getItem(REGISTRY_STORAGE_KEY);
+    if (!raw) {
+      return "Storage kosong (belum ada produk atau klaim tersimpan).";
+    }
+    return JSON.stringify(JSON.parse(raw), null, 2);
+  } catch {
+    return "Peringatan: Data mentah di localStorage gagal di-parse sebagai JSON valid.";
+  }
+}
+
+/**
+ * Membentuk string JSON terformat rapi untuk Export cadangan registry.
+ *
+ * @param {object} state State registry aktif.
+ * @returns {string} String JSON siap unduh.
+ */
+export function exportRegistryAsJson(state) {
+  const clean = sanitizeRegistryState(state);
   return JSON.stringify(
     {
-      application: "CipherChat",
-      version: EXPORT_SCHEMA_VERSION,
-      exportedAt: new Date().toISOString(),
-      packetCount: validPackets.length,
-      packets: validPackets
+      application: "VeriSeal",
+      ...clean,
+      exportedAt: new Date().toISOString()
     },
     null,
     2
@@ -153,75 +173,115 @@ export function exportPacketsAsJson(packets) {
 }
 
 /**
- * Memvalidasi dan mem-parse isi file JSON hasil Import secara aman (`try-catch`).
+ * Mem-parse dan memvalidasi berkas JSON hasil Import secara aman (`try-catch`).
  *
  * @param {string} rawJsonText Konten mentah file JSON.
- * @returns {{ ok: boolean, packets?: object[], reason?: string }} Hasil validasi impor.
+ * @returns {{ ok: boolean, state?: object, reason?: string }} Hasil validasi impor.
  */
-export function parseImportedPacketsJson(rawJsonText) {
+export function parseImportedRegistryJson(rawJsonText) {
   try {
     const parsed = JSON.parse(String(rawJsonText ?? ""));
-    const candidateList = Array.isArray(parsed)
-      ? parsed
-      : parsed && typeof parsed === "object" && Array.isArray(parsed.packets)
-        ? parsed.packets
-        : null;
-
-    if (candidateList === null) {
+    if (!isValidRegistryObject(parsed)) {
       return {
         ok: false,
-        reason: "Format JSON tidak valid: harus berupa array paket atau objek dengan properti `packets`."
+        reason: "Skema file JSON tidak valid untuk VeriSeal Registry."
       };
     }
 
-    const validPackets = candidateList.filter(isValidEnvelopeRecord);
-    if (candidateList.length > 0 && validPackets.length === 0) {
+    const sanitized = sanitizeRegistryState(parsed);
+    if (Array.isArray(parsed.products) && sanitized.products.length !== parsed.products.length) {
       return {
         ok: false,
-        reason: "Tidak ada record envelope valid dalam file JSON yang diimpor."
-      };
-    }
-
-    if (validPackets.length !== candidateList.length) {
-      return {
-        ok: false,
-        reason: `File JSON mengandung ${candidateList.length - validPackets.length} entri rusak/tidak sesuai skema.`
+        reason: "File JSON mengandung entri produk yang rusak atau tidak lengkap."
       };
     }
 
     return {
       ok: true,
-      packets: validPackets
+      state: sanitized
     };
   } catch {
     return {
       ok: false,
-      reason: "File JSON tidak valid atau tidak dapat di-parse."
+      reason: "File JSON rusak atau tidak dapat di-parse."
     };
   }
 }
 
-/**
- * Mengambil isi mentah JSON dari `localStorage` untuk ditampilkan di panel inspeksi.
- *
- * @param {Storage} [storage] Implementasi Storage.
- * @returns {string} Teks JSON rapi atau keterangan kosong/error.
- */
-export function inspectStorageRaw(storage = getDefaultStorage()) {
-  if (!storage) {
-    return "localStorage tidak tersedia.";
+function isValidRegistryObject(candidate) {
+  if (candidate === null || typeof candidate !== "object" || Array.isArray(candidate)) {
+    return false;
   }
 
-  try {
-    const raw = storage.getItem(STORAGE_KEY);
-    if (!raw) {
-      return "Storage kosong (0 paket tersimpan).";
-    }
-    const parsed = JSON.parse(raw);
-    return JSON.stringify(parsed, null, 2);
-  } catch {
-    return "Peringatan: Data mentah di localStorage gagal di-parse sebagai JSON valid.";
-  }
+  return Array.isArray(candidate.products) && Array.isArray(candidate.claimedTokens);
+}
+
+function sanitizeRegistryState(raw) {
+  const validAlgos = new Set(Object.values(CIPHER_MODES));
+  const activeAlgorithm = validAlgos.has(raw?.activeAlgorithm)
+    ? raw.activeAlgorithm
+    : CIPHER_MODES.DYNAMIC_SUB;
+
+  const activeBrandKey =
+    typeof raw?.activeBrandKey === "string" && raw.activeBrandKey.length > 0
+      ? raw.activeBrandKey
+      : DEFAULT_KEYS[activeAlgorithm];
+
+  const products = Array.isArray(raw?.products) ? raw.products.filter(isValidProductRecord) : [];
+  const claimedTokens = Array.isArray(raw?.claimedTokens)
+    ? raw.claimedTokens.filter(isValidClaimedTokenRecord)
+    : [];
+  const verificationHistory = Array.isArray(raw?.verificationHistory)
+    ? raw.verificationHistory.filter(isValidVerificationHistoryRecord)
+    : [];
+
+  return {
+    version: SCHEMA_VERSION,
+    updatedAt: Number.isFinite(raw?.updatedAt) ? raw.updatedAt : Date.now(),
+    activeAlgorithm,
+    activeBrandKey,
+    products,
+    claimedTokens,
+    verificationHistory
+  };
+}
+
+function isValidProductRecord(item) {
+  return (
+    item !== null &&
+    typeof item === "object" &&
+    typeof item.id === "string" &&
+    typeof item.name === "string" &&
+    typeof item.category === "string" &&
+    typeof item.serial === "string" &&
+    typeof item.batch === "string" &&
+    typeof item.price === "string" &&
+    typeof item.algorithm === "string" &&
+    typeof item.code === "string" &&
+    typeof item.createdAt === "number" &&
+    (item.claimedAt === null || typeof item.claimedAt === "number")
+  );
+}
+
+function isValidClaimedTokenRecord(item) {
+  return (
+    item !== null &&
+    typeof item === "object" &&
+    typeof item.token === "string" &&
+    item.token.length > 0 &&
+    typeof item.claimedAt === "number" &&
+    Number.isFinite(item.claimedAt)
+  );
+}
+
+function isValidVerificationHistoryRecord(item) {
+  return (
+    item !== null &&
+    typeof item === "object" &&
+    typeof item.status === "string" &&
+    typeof item.summary === "string" &&
+    typeof item.checkedAt === "number"
+  );
 }
 
 function getDefaultStorage() {

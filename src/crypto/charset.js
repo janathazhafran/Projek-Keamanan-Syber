@@ -1,12 +1,12 @@
 /**
- * @fileoverview Tabel 95 karakter printable ASCII (kode 32–126) beserta
- * utilitas konversi indeks, modulo aman, dan encoding/decoding ASCII-safe lossless.
+ * @fileoverview Tabel 94 karakter printable ASCII non-spasi (kode 33 '!' sampai 126 '~')
+ * beserta utilitas konversi indeks, modulo aman, dan encoding/decoding ASCII-safe lossless.
  * Murni logika tanpa ketergantungan DOM/browser.
  */
 
-export const PRINTABLE_ASCII_START = 32;
+export const PRINTABLE_ASCII_START = 33;
 export const PRINTABLE_ASCII_END = 126;
-export const CHARSET_SIZE = 95;
+export const CHARSET_SIZE = 94;
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder("utf-8", { fatal: false });
@@ -27,10 +27,10 @@ export function safeMod(value, modulus) {
 }
 
 /**
- * Memeriksa apakah sebuah string tunggal adalah karakter printable ASCII (32–126).
+ * Memeriksa apakah karakter tunggal berada dalam tabel ASCII-94 non-spasi (33–126).
  *
  * @param {string} char Karakter tunggal yang diperiksa.
- * @returns {boolean} True jika tepat 1 unit karakter pada rentang kode 32–126.
+ * @returns {boolean} True jika tepat 1 unit karakter pada rentang kode 33–126.
  */
 export function isPrintableAsciiChar(char) {
   if (typeof char !== "string" || char.length !== 1) {
@@ -41,10 +41,10 @@ export function isPrintableAsciiChar(char) {
 }
 
 /**
- * Memeriksa apakah seluruh karakter dalam string berada pada rentang printable ASCII (32–126).
+ * Memeriksa apakah seluruh karakter string berada dalam tabel ASCII-94 non-spasi (33–126).
  *
  * @param {string} text String yang diperiksa.
- * @returns {boolean} True jika seluruh karakter berada dalam tabel ASCII-95.
+ * @returns {boolean} True jika seluruh karakter berada dalam rentang 33–126 tanpa spasi.
  */
 export function isPrintableAsciiString(text) {
   if (typeof text !== "string") {
@@ -60,25 +60,25 @@ export function isPrintableAsciiString(text) {
 }
 
 /**
- * Mengonversi karakter printable ASCII (32–126) menjadi indeks [0..94].
- * Rumus: idx(ch) = ch.charCodeAt(0) - 32
+ * Mengonversi karakter printable ASCII non-spasi (33–126) menjadi indeks [0..93].
+ * Rumus: idx(ch) = ch.charCodeAt(0) - 33
  *
- * @param {string} char Karakter tunggal dalam rentang ASCII 32–126.
- * @returns {number} Indeks karakter pada rentang 0..94.
+ * @param {string} char Karakter tunggal dalam rentang ASCII 33–126.
+ * @returns {number} Indeks karakter pada rentang 0..93.
  */
 export function charToIndex(char) {
   if (!isPrintableAsciiChar(char)) {
-    throw new RangeError("Karakter berada di luar rentang printable ASCII (32–126).");
+    throw new RangeError("Karakter berada di luar rentang ASCII-94 non-spasi (33–126).");
   }
   return char.charCodeAt(0) - PRINTABLE_ASCII_START;
 }
 
 /**
- * Mengonversi indeks [0..94] menjadi karakter printable ASCII (32–126).
- * Rumus: chr(i) = String.fromCharCode(safeMod(i, 95) + 32)
+ * Mengonversi indeks [0..93] menjadi karakter printable ASCII non-spasi (33–126).
+ * Rumus: chr(i) = String.fromCharCode(safeMod(i, 94) + 33)
  *
  * @param {number} index Indeks karakter.
- * @returns {string} Karakter tunggal printable ASCII.
+ * @returns {string} Karakter tunggal ASCII-94 non-spasi.
  */
 export function indexToChar(index) {
   const normalized = safeMod(Math.trunc(index), CHARSET_SIZE);
@@ -86,12 +86,12 @@ export function indexToChar(index) {
 }
 
 /**
- * Mengubah teks sembarang (termasuk newline, emoji, atau Unicode) menjadi string
- * printable ASCII (32–126) secara lossless menggunakan percent-encoding UTF-8
- * hanya untuk karakter di luar rentang 32–126 serta karakter literal `%`.
+ * Mengubah teks sembarang (termasuk spasi, newline, emoji, atau Unicode) menjadi string
+ * ASCII-94 non-spasi (33–126) secara lossless.
+ * Menjadikan '%' -> '%25', spasi ' ' -> '%20', '\n' -> '%0A', dan UTF-8 non-ASCII -> '%XX'.
  *
- * @param {string} rawText Teks asli yang mungkin berisi karakter non-ASCII-95.
- * @returns {string} Representasi printable ASCII-95 yang aman dienkripsi.
+ * @param {string} rawText Teks asli.
+ * @returns {string} String padat bebas spasi dalam rentang kode 33–126.
  */
 export function encodeAsciiSafe(rawText) {
   const source = String(rawText ?? "");
@@ -124,11 +124,11 @@ export function encodeAsciiSafe(rawText) {
 }
 
 /**
- * Mengembalikan teks hasil `encodeAsciiSafe` ke bentuk Unicode/newline aslinya.
- * Menangani urutan `%XX` secara satu lintasan kiri-ke-kanan tanpa double-decoding.
+ * Mengembalikan teks hasil `encodeAsciiSafe` ke bentuk spasi/newline/Unicode aslinya
+ * dalam satu lintasan kiri-ke-kanan tanpa double-decoding.
  *
- * @param {string} encodedText Teks printable ASCII hasil dekripsi.
- * @returns {string} Teks asli yang sudah dipulihkan.
+ * @param {string} encodedText Teks ASCII-94 hasil dekripsi.
+ * @returns {string} Teks asli yang telah dipulihkan secara lossless.
  */
 export function decodeAsciiSafe(encodedText) {
   const source = String(encodedText ?? "");

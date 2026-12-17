@@ -1,7 +1,7 @@
 /**
- * @fileoverview Pembanding 2: Vigenere Cipher standar (alfabet A-Z, mod 26).
- * Karakter non-alfabet (angka, spasi, simbol) dibiarkan passthrough tanpa
- * memajukan indeks kunci agar celah Format Leakage tetap teramati di Sniffer.
+ * @fileoverview Pembanding 2: Vigenere Cipher standar (alfabet A-Z, mod 26, case-preserving).
+ * Huruf besar/kecil dipertahankan agar struktur JSON pulih akurat saat dekripsi,
+ * sementara angka, spasi, dan simbol dibiarkan passthrough untuk menampakkan Format Leakage.
  */
 
 import { safeMod } from "./charset.js";
@@ -13,7 +13,7 @@ const LOWER_A_CODE = 97;
 const LOWER_Z_CODE = 122;
 
 /**
- * Memvalidasi kunci Vigenere (wajib berisi minimal 1 huruf alfabet A-Z saja).
+ * Memvalidasi kunci Vigenere (wajib hanya berisi huruf alfabet A-Z, minimal 1 huruf).
  *
  * @param {string} rawKey Kata kunci teks dari pengguna.
  * @returns {{ valid: boolean, normalizedKey: string|null, message: string }} Hasil validasi.
@@ -45,26 +45,26 @@ export function validateVigenereKey(rawKey) {
 }
 
 /**
- * Mengenkripsi plaintext dengan Vigenere Cipher standar pada alfabet A-Z.
+ * Mengenkripsi plaintext dengan Vigenere Cipher standar (case-preserving A-Z / a-z).
  * Rumus: C_i = (P_i + K_{j mod m}) mod 26
  * Karakter non-alfabet dibiarkan passthrough dan tidak memajukan indeks kunci j.
  *
- * @param {string} plaintext Pesan asli yang akan dienkripsi.
+ * @param {string} plaintext Teks asli.
  * @param {string} key Kata kunci alfabet A-Z.
- * @returns {string} Ciphertext hasil substitusi polialfabetik mod 26.
+ * @returns {string} Ciphertext Vigenere mod 26.
  */
 export function encryptVigenere(plaintext, key) {
   return transformVigenere(String(plaintext ?? ""), key, 1);
 }
 
 /**
- * Mendekripsi ciphertext dengan Vigenere Cipher standar pada alfabet A-Z.
+ * Mendekripsi ciphertext dengan Vigenere Cipher standar (case-preserving A-Z / a-z).
  * Rumus: P_i = ((C_i - K_{j mod m}) mod 26 + 26) mod 26
  * Karakter non-alfabet dibiarkan passthrough dan tidak memajukan indeks kunci j.
  *
- * @param {string} ciphertext Teks terenkripsi Vigenere.
- * @param {string} key Kata kunci alfabet A-Z yang sama saat enkripsi.
- * @returns {string} Plaintext hasil dekripsi.
+ * @param {string} ciphertext Teks tersandi Vigenere.
+ * @param {string} key Kata kunci alfabet A-Z.
+ * @returns {string} Plaintext hasil pemulihan.
  */
 export function decryptVigenere(ciphertext, key) {
   return transformVigenere(String(ciphertext ?? ""), key, -1);

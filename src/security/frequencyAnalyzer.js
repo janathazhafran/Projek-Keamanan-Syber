@@ -1,16 +1,18 @@
 /**
- * @fileoverview Analisis kriptanalisis real-time: agregasi frekuensi karakter,
- * Shannon Entropy, Avalanche Effect %, dan deteksi kebocoran format (Format Leakage).
+ * @fileoverview Analisis kriptanalisis real-time untuk VeriSeal: agregasi frekuensi
+ * karakter, Shannon Entropy, Avalanche Effect %, dan deteksi kebocoran format (Format Leakage).
  * Murni perhitungan matematika tanpa ketergantungan DOM.
  */
 
-import { CIPHER_MODES } from "../crypto/cipherFactory.js";
+import { CIPHER_MODES, stripProtocolPrefix } from "../crypto/cipherFactory.js";
 
 /**
- * Menghitung distribusi frekuensi karakter dan Shannon Entropy dari sekumpulan ciphertext.
+ * Menghitung distribusi frekuensi karakter dan Shannon Entropy dari sekumpulan kode produk.
+ * Prefix protokol (`CSR::`, `VIG::`, `DYN::`) dilepas terlebih dahulu agar hanya payload
+ * ciphertext yang dianalisis secara objektif.
  * Rumus Shannon Entropy: H(X) = -sum(p_i * log2(p_i))
  *
- * @param {string|string[]} inputTexts Satu ciphertext atau array ciphertext dari sniffer.
+ * @param {string|string[]} rawCodes Satu kode atau array kode tag produk.
  * @returns {{
  *   totalChars: number,
  *   uniqueChars: number,
@@ -20,9 +22,12 @@ import { CIPHER_MODES } from "../crypto/cipherFactory.js";
  *   topChar: { char: string, label: string, count: number, percentage: number } | null
  * }} Ringkasan distribusi dan entropi aktual.
  */
-export function analyzeCiphertextTraffic(inputTexts) {
-  const list = Array.isArray(inputTexts) ? inputTexts : [inputTexts];
-  const combined = list.filter((item) => typeof item === "string").join("");
+export function analyzeCiphertextTraffic(rawCodes) {
+  const list = Array.isArray(rawCodes) ? rawCodes : [rawCodes];
+  const combined = list
+    .filter((item) => typeof item === "string")
+    .map((item) => stripProtocolPrefix(item))
+    .join("");
   const totalChars = combined.length;
 
   if (totalChars === 0) {
@@ -78,10 +83,10 @@ export function analyzeCiphertextTraffic(inputTexts) {
 
 /**
  * Menghitung persentase perubahan posisi karakter (Avalanche Effect) antara dua
- * ciphertext berurutan pada panjang maksimum kedua string.
+ * kode produk berurutan (setelah melepas prefix protokol).
  *
- * @param {string|null|undefined} previousCiphertext Ciphertext sebelumnya.
- * @param {string|null|undefined} currentCiphertext Ciphertext terbaru.
+ * @param {string|null|undefined} previousCode Kode tag produk sebelumnya.
+ * @param {string|null|undefined} currentCode Kode tag produk terbaru.
  * @returns {{
  *   comparable: boolean,
  *   percentage: number|null,
@@ -89,13 +94,11 @@ export function analyzeCiphertextTraffic(inputTexts) {
  *   maxLength: number
  * }} Hasil perhitungan perubahan aktual.
  */
-export function calculateAvalancheRate(previousCiphertext, currentCiphertext) {
-  if (
-    typeof previousCiphertext !== "string" ||
-    typeof currentCiphertext !== "string" ||
-    previousCiphertext.length === 0 ||
-    currentCiphertext.length === 0
-  ) {
+export function calculateAvalancheRate(previousCode, currentCode) {
+  const prev = stripProtocolPrefix(previousCode);
+  const curr = stripProtocolPrefix(currentCode);
+
+  if (prev.length === 0 || curr.length === 0) {
     return {
       comparable: false,
       percentage: null,
@@ -104,11 +107,11 @@ export function calculateAvalancheRate(previousCiphertext, currentCiphertext) {
     };
   }
 
-  const maxLength = Math.max(previousCiphertext.length, currentCiphertext.length);
+  const maxLength = Math.max(prev.length, curr.length);
   let changedChars = 0;
 
   for (let index = 0; index < maxLength; index += 1) {
-    if (previousCiphertext[index] !== currentCiphertext[index]) {
+    if (prev[index] !== curr[index]) {
       changedChars += 1;
     }
   }
@@ -122,11 +125,11 @@ export function calculateAvalancheRate(previousCiphertext, currentCiphertext) {
 }
 
 /**
- * Memindai ciphertext aktual untuk mendeteksi kebocoran format (angka, prefix perintah,
- * simbol mata uang, atau pemisah kata) akibat enkripsi parsial pada alfabet A-Z.
+ * Memindai payload ciphertext untuk mendeteksi kebocoran format (angka seri, nominal harga,
+ * pembatas JSON, atau spasi) akibat enkripsi parsial pada alfabet A-Z.
  *
- * @param {string} ciphertext Teks tersandi yang tertangkap Sniffer.
- * @param {string} algorithm Mode cipher pengirim.
+ * @param {string} rawCode Kode produk berprefix.
+ * @param {string} algorithm Mode cipher produk.
  * @returns {{
  *   hasLeak: boolean,
  *   severity: "HIGH"|"NONE",
@@ -134,14 +137,14 @@ export function calculateAvalancheRate(previousCiphertext, currentCiphertext) {
  *   summary: string
  * }} Hasil inspeksi kebocoran format.
  */
-export function detectFormatLeakage(ciphertext, algorithm) {
-  const source = String(ciphertext ?? "");
-  if (source.length === 0) {
+export function detectFormatLeakage(rawCode, algorithm) {
+  const payload = stripProtocolPrefix(rawCode);
+  if (payload.length === 0) {
     return {
       hasLeak: false,
       severity: "NONE",
       leakedTokens: [],
-      summary: "Belum ada payload untuk diinspeksi."
+      summary: "Belum ada kode produk pada mode ini untuk diinspeksi."
     };
   }
 
@@ -150,26 +153,26 @@ export function detectFormatLeakage(ciphertext, algorithm) {
       hasLeak: false,
       severity: "NONE",
       leakedTokens: [],
-      summary: "Tidak ada kebocoran format: seluruh pesan & struktur JSON disamarkan pada ruang ASCII-95 dengan salt acak."
+      summary: "Tidak ada kebocoran format: seluruh data produk dan struktur JSON disamarkan dalam ASCII-94 non-spasi dengan salt acak."
     };
   }
 
   const leakedTokens = [];
-  const digitMatches = source.match(/\d[\d.,-]*/g) ?? [];
+  const digitMatches = payload.match(/\d[\d.,-]*/g) ?? [];
   for (const token of digitMatches) {
     if (!leakedTokens.includes(token)) {
       leakedTokens.push(token);
     }
   }
 
-  const symbolMatches = source.match(/[\/#@:&]/g) ?? [];
-  for (const symbol of symbolMatches) {
+  const delimiterMatches = payload.match(/[{}"':,#-]/g) ?? [];
+  for (const symbol of delimiterMatches) {
     if (!leakedTokens.includes(symbol)) {
       leakedTokens.push(symbol);
     }
   }
 
-  const spaceCount = (source.match(/ /g) ?? []).length;
+  const spaceCount = (payload.match(/ /g) ?? []).length;
   if (spaceCount > 0) {
     leakedTokens.push(`spasi(${spaceCount})`);
   }
@@ -179,7 +182,7 @@ export function detectFormatLeakage(ciphertext, algorithm) {
       hasLeak: false,
       severity: "NONE",
       leakedTokens: [],
-      summary: "Mode mod 26 aktif: huruf tergeser, namun non-huruf (jika ada) tetap passthrough."
+      summary: "Mode mod 26 aktif: huruf alfabet tergeser, namun karakter non-huruf dibiarkan passthrough."
     };
   }
 
@@ -187,7 +190,7 @@ export function detectFormatLeakage(ciphertext, algorithm) {
     hasLeak: true,
     severity: "HIGH",
     leakedTokens,
-    summary: `FORMAT LEAKAGE TERDETEKSI (${algorithm}): Pola non-huruf terbaca telanjang -> ${leakedTokens.join(", ")}`
+    summary: `FORMAT LEAKAGE TERDETEKSI (${algorithm}): Angka seri/harga & pembatas JSON terbaca telanjang -> ${leakedTokens.slice(0, 12).join(", ")}`
   };
 }
 

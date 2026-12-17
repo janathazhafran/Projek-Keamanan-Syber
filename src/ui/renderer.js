@@ -1,138 +1,176 @@
 /**
- * @fileoverview Lapisan rendering UI yang bebas XSS: seluruh data pengguna, ciphertext,
- * log sniffer, alert, dan balasan Bot wajib dirender menggunakan `textContent` dan node DOM.
+ * @fileoverview Lapisan rendering DOM VeriSeal yang aman dari XSS: seluruh data produk,
+ * kode tag terenkripsi, log, dan pesan error dirender secara eksklusif lewat `textContent`.
  */
 
 const MAX_FREQUENCY_BARS = 18;
 
 /**
- * Merender pesan ke kotak riwayat percakapan klien.
+ * Memperbarui pesan validasi teks dengan status visual ok/error.
  *
- * @param {HTMLElement} container Elemen `[data-js="chat-history"]`.
- * @param {Array<{
- *   sender: "CLIENT"|"BOT"|"SYSTEM",
- *   text: string,
- *   algorithm?: string,
- *   status?: string,
- *   timestamp?: number
- * }>} entries Daftar item percakapan.
+ * @param {HTMLElement} target Elemen target pesan.
+ * @param {boolean} isValid True jika valid.
+ * @param {string} message Isi pesan.
  */
-export function renderChatHistory(container, entries) {
-  if (!entries || entries.length === 0) {
-    renderEmptyPlaceholder(
-      container,
-      "Belum ada percakapan. Ketik pesan atau gunakan tombol perintah cepat."
-    );
+export function renderValidationMessage(target, isValid, message) {
+  target.className = isValid
+    ? "validation-msg validation-msg--ok"
+    : "validation-msg validation-msg--error";
+  target.textContent = message;
+}
+
+/**
+ * Merender kartu pratinjau tag produk pada Admin Tab 1.
+ *
+ * @param {{
+ *   summaryEl: HTMLElement,
+ *   codeEl: HTMLElement,
+ *   avalancheEl: HTMLElement,
+ *   copyBtn: HTMLButtonElement
+ * }} targets Elemen kartu tag.
+ * @param {object|null} record Record produk terbaru.
+ * @param {string} avalancheText Teks ringkasan avalanche.
+ */
+export function renderGeneratedTagCard(targets, record, avalancheText) {
+  if (!record) {
+    const emptyLine = document.createElement("p");
+    emptyLine.className = "empty-placeholder";
+    emptyLine.textContent =
+      "Belum ada kode yang dihasilkan. Isi detail produk di kiri lalu klik Generate Kode Produk.";
+    targets.summaryEl.replaceChildren(emptyLine);
+    targets.codeEl.textContent = "Kode tag QR akan muncul di sini setelah dibuat.";
+    targets.avalancheEl.textContent = "Avalanche: -- (buat minimal 2 kode untuk membandingkan)";
+    targets.copyBtn.disabled = true;
+    return;
+  }
+
+  const grid = document.createElement("dl");
+  grid.className = "tag-meta-grid";
+
+  const pairs = [
+    ["Produk", record.name],
+    ["Kategori", record.category],
+    ["Nomor Seri", record.serial],
+    ["Batch", record.batch],
+    ["Harga", record.price],
+    ["Mode Cipher", record.algorithm]
+  ];
+
+  for (const [label, value] of pairs) {
+    const row = document.createElement("div");
+    row.className = "tag-meta-row";
+
+    const dt = document.createElement("dt");
+    dt.textContent = label;
+
+    const dd = document.createElement("dd");
+    dd.textContent = value;
+
+    row.append(dt, dd);
+    grid.appendChild(row);
+  }
+
+  targets.summaryEl.replaceChildren(grid);
+  targets.codeEl.textContent = record.code;
+  targets.avalancheEl.textContent = avalancheText;
+  targets.copyBtn.disabled = false;
+}
+
+/**
+ * Merender tabel katalog produk dan status klaim pada Admin Tab 2.
+ *
+ * @param {HTMLElement} tbody Elemen `<tbody>` tabel katalog.
+ * @param {HTMLElement} countBadge Elemen badge jumlah produk.
+ * @param {object[]} products Daftar produk terdaftar.
+ */
+export function renderCatalogTable(tbody, countBadge, products) {
+  countBadge.textContent = `${products.length} Produk`;
+
+  if (!products || products.length === 0) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 6;
+    td.className = "table-empty-cell";
+    td.textContent = "Belum ada produk terdaftar di registry.";
+    tr.appendChild(td);
+    tbody.replaceChildren(tr);
     return;
   }
 
   const fragment = document.createDocumentFragment();
-  for (const entry of entries) {
-    const item = document.createElement("article");
-    item.className = `chat-entry chat-entry--${entry.sender.toLowerCase()}`;
+  const recentFirst = [...products].reverse();
 
-    const header = document.createElement("div");
-    header.className = "chat-entry__meta";
+  for (const item of recentFirst) {
+    const tr = document.createElement("tr");
 
-    const roleSpan = document.createElement("span");
-    roleSpan.className = "chat-entry__role";
-    roleSpan.textContent =
-      entry.sender === "CLIENT"
-        ? "Klien"
-        : entry.sender === "BOT"
-          ? "Security Bot"
-          : "Sistem";
+    const tdSerial = document.createElement("td");
+    tdSerial.className = "mono";
+    tdSerial.textContent = item.serial;
 
-    const timeSpan = document.createElement("span");
-    timeSpan.className = "chat-entry__time";
-    const metaParts = [formatTime(entry.timestamp)];
-    if (entry.algorithm) {
-      metaParts.push(entry.algorithm);
+    const tdName = document.createElement("td");
+    const nameMain = document.createElement("div");
+    nameMain.className = "table-product-name";
+    nameMain.textContent = item.name;
+    const nameSub = document.createElement("div");
+    nameSub.className = "table-product-sub";
+    nameSub.textContent = `${item.category} · ${item.batch} · ${item.price}`;
+    tdName.append(nameMain, nameSub);
+
+    const tdAlgo = document.createElement("td");
+    const algoBadge = document.createElement("span");
+    algoBadge.className = "status-badge status-badge--info";
+    algoBadge.textContent = item.algorithm;
+    tdAlgo.appendChild(algoBadge);
+
+    const tdCode = document.createElement("td");
+    const codeSnippet = document.createElement("code");
+    codeSnippet.className = "code-snippet";
+    codeSnippet.textContent = truncateText(item.code, 42);
+    tdCode.appendChild(codeSnippet);
+
+    const tdStatus = document.createElement("td");
+    const statusBadge = document.createElement("span");
+    if (item.claimedAt !== null) {
+      statusBadge.className = "status-badge status-badge--warn";
+      statusBadge.textContent = "SUDAH DIKLAIM";
+    } else {
+      statusBadge.className = "status-badge status-badge--ok";
+      statusBadge.textContent = "BELUM DIKLAIM";
     }
-    if (entry.status) {
-      metaParts.push(entry.status);
-    }
-    timeSpan.textContent = metaParts.join(" · ");
+    tdStatus.appendChild(statusBadge);
 
-    const body = document.createElement("pre");
-    body.className = "chat-entry__body";
-    body.textContent = entry.text;
+    const tdAction = document.createElement("td");
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "btn btn--secondary btn--sm";
+    copyBtn.setAttribute("data-copy-code", item.code);
+    copyBtn.textContent = "Salin Kode";
+    tdAction.appendChild(copyBtn);
 
-    header.append(roleSpan, timeSpan);
-    item.append(header, body);
-    fragment.appendChild(item);
+    tr.append(tdSerial, tdName, tdAlgo, tdCode, tdStatus, tdAction);
+    fragment.appendChild(tr);
   }
 
-  container.replaceChildren(fragment);
-  container.scrollTop = container.scrollHeight;
+  tbody.replaceChildren(fragment);
 }
 
 /**
- * Merender daftar paket yang tertangkap oleh Live MITM Sniffer.
+ * Merender grafik batang distribusi frekuensi karakter di Lab Uji Serangan.
  *
- * @param {HTMLElement} container Elemen `[data-js="sniffer-log"]`.
- * @param {Array<object>} packets Daftar envelope paket.
- */
-export function renderSnifferLog(container, packets) {
-  if (!packets || packets.length === 0) {
-    renderEmptyPlaceholder(container, "Menunggu lalu lintas terenkripsi pada kanal...");
-    return;
-  }
-
-  const fragment = document.createDocumentFragment();
-  const recentFirst = [...packets].reverse();
-
-  for (const packet of recentFirst) {
-    const row = document.createElement("article");
-    row.className = "sniffer-item";
-    if (packet.tampered) {
-      row.classList.add("sniffer-item--tampered");
-    }
-    if (packet.replayed) {
-      row.classList.add("sniffer-item--replayed");
-    }
-
-    const meta = document.createElement("div");
-    meta.className = "sniffer-item__meta";
-
-    const title = document.createElement("strong");
-    const directionLabel = packet.direction === "CLIENT_TO_BOT" ? "CLIENT -> BOT" : "BOT -> CLIENT";
-    title.textContent = `${packet.packetId} · ${directionLabel} · ${packet.algorithm}`;
-
-    const badge = document.createElement("span");
-    badge.className = `status-pill status-pill--${normalizeStatusClass(packet.status)}`;
-    badge.textContent = packet.status;
-
-    const payload = document.createElement("code");
-    payload.className = "sniffer-item__payload";
-    payload.textContent = packet.ciphertext;
-
-    meta.append(title, badge);
-    row.append(meta, payload);
-    fragment.appendChild(row);
-  }
-
-  container.replaceChildren(fragment);
-}
-
-/**
- * Merender grafik batang horizontal distribusi frekuensi karakter ciphertext.
- *
- * @param {HTMLElement} container Elemen `[data-js="freq-chart-container"]`.
+ * @param {HTMLElement} container Kontainer chart frekuensi.
  * @param {{
  *   totalChars: number,
  *   uniqueChars: number,
- *   entropyBits: number,
  *   frequencies: Array<{ char: string, label: string, count: number, percentage: number }>
  * }} analysis Hasil `analyzeCiphertextTraffic`.
+ * @param {string} algorithmName Nama algoritma yang sedang dianalisis.
  */
-export function renderFrequencyChart(container, analysis, algorithmName = "") {
+export function renderFrequencyChart(container, analysis, algorithmName) {
   if (!analysis || analysis.totalChars === 0) {
-    const scope = algorithmName ? ` untuk mode ${algorithmName}` : "";
-    renderEmptyPlaceholder(
-      container,
-      `Belum ada ciphertext${scope} untuk dianalisis. Kirim pesan atau gunakan tombol 5x Sampel.`
-    );
+    const empty = document.createElement("p");
+    empty.className = "empty-placeholder";
+    empty.textContent = `Belum ada kode produk untuk mode ${algorithmName}. Buat kode atau gunakan Generate 5x Batch.`;
+    container.replaceChildren(empty);
     return;
   }
 
@@ -140,34 +178,33 @@ export function renderFrequencyChart(container, analysis, algorithmName = "") {
   const peakPercentage = topItems[0]?.percentage || 1;
   const fragment = document.createDocumentFragment();
 
-  const summaryLine = document.createElement("p");
-  summaryLine.className = "freq-summary";
-  const modePrefix = algorithmName ? `Mode: ${algorithmName} · ` : "";
-  summaryLine.textContent = `${modePrefix}Total: ${analysis.totalChars} karakter · Simbol unik: ${analysis.uniqueChars} · Menampilkan ${topItems.length} tertinggi`;
-  fragment.appendChild(summaryLine);
+  const summary = document.createElement("p");
+  summary.className = "freq-summary";
+  summary.textContent = `Mode: ${algorithmName} · Total: ${analysis.totalChars} karakter · Simbol unik: ${analysis.uniqueChars} · Menampilkan ${topItems.length} tertinggi`;
+  fragment.appendChild(summary);
 
   for (const entry of topItems) {
     const row = document.createElement("div");
     row.className = "freq-row";
 
-    const charLabel = document.createElement("span");
-    charLabel.className = "freq-row__char";
-    charLabel.textContent = entry.label;
+    const label = document.createElement("span");
+    label.className = "freq-row__char";
+    label.textContent = entry.label;
 
     const track = document.createElement("div");
     track.className = "freq-row__track";
 
     const bar = document.createElement("div");
     bar.className = "freq-row__bar";
-    const relativeWidth = Math.max(4, Math.round((entry.percentage / peakPercentage) * 100));
-    bar.style.width = `${relativeWidth}%`;
+    const widthPercent = Math.max(4, Math.round((entry.percentage / peakPercentage) * 100));
+    bar.style.width = `${widthPercent}%`;
 
     const stat = document.createElement("span");
     stat.className = "freq-row__stat";
     stat.textContent = `${entry.count} (${entry.percentage.toFixed(1)}%)`;
 
     track.appendChild(bar);
-    row.append(charLabel, track, stat);
+    row.append(label, track, stat);
     fragment.appendChild(row);
   }
 
@@ -175,35 +212,29 @@ export function renderFrequencyChart(container, analysis, algorithmName = "") {
 }
 
 /**
- * Merender hasil simulasi brute force 26 shift Caesar Cipher.
+ * Merender hasil simulasi Caesar Brute Force 26 shift di Lab Uji Serangan.
  *
- * @param {HTMLElement} container Elemen `[data-js="bruteforce-output"]`.
- * @param {{
- *   durationMs: number,
- *   bestShift: number,
- *   bestCandidate: string,
- *   candidates: Array<{ shift: number, plaintext: string, score: number, isRecommended: boolean }>
- * } | null} result Hasil `runCaesarBruteForce`.
- * @param {string} [sourceAlgorithm="caesar"] Algoritma paket yang diuji.
+ * @param {HTMLElement} container Kontainer output brute force.
+ * @param {object|null} result Hasil `runCaesarBruteForce`.
+ * @param {string} sourceAlgorithm Algoritma kode yang diuji.
  */
-export function renderBruteForceOutput(container, result, sourceAlgorithm = "caesar") {
+export function renderBruteForceOutput(container, result, sourceAlgorithm) {
   if (!result) {
-    renderEmptyPlaceholder(
-      container,
-      "Belum dijalankan. Kirim paket terlebih dahulu lalu klik Brute Force 26 Shift."
-    );
+    const empty = document.createElement("p");
+    empty.className = "empty-placeholder";
+    empty.textContent =
+      "Belum dijalankan. Buat minimal 1 kode produk (disarankan mode Caesar) lalu klik Jalankan Brute Force.";
+    container.replaceChildren(empty);
     return;
   }
 
   const fragment = document.createDocumentFragment();
-
-  const summary = document.createElement("div");
+  const summary = document.createElement("p");
   summary.className = "bf-summary";
-  const algoNote =
+  summary.textContent =
     sourceAlgorithm === "caesar"
-      ? `Kandidat terbaik: Shift +${result.bestShift}`
-      : `Mode sumber "${sourceAlgorithm}" bukan Caesar — seluruh 26 shift gagal memulihkan plaintext utuh`;
-  summary.textContent = `Selesai 26 shift dalam ${result.durationMs.toFixed(2)} ms · ${algoNote}`;
+      ? `Selesai 26 shift dalam ${result.durationMs.toFixed(2)} ms · Kandidat terbaca terbaik: Shift +${result.bestShift}`
+      : `Selesai 26 shift dalam ${result.durationMs.toFixed(2)} ms · Sumber adalah ${sourceAlgorithm} sehingga seluruh shift gagal memulihkan JSON produk`;
   fragment.appendChild(summary);
 
   const list = document.createElement("div");
@@ -213,21 +244,21 @@ export function renderBruteForceOutput(container, result, sourceAlgorithm = "cae
     const row = document.createElement("div");
     row.className = candidate.isRecommended ? "bf-row bf-row--recommended" : "bf-row";
 
-    const shiftLabel = document.createElement("span");
-    shiftLabel.className = "bf-row__shift";
-    shiftLabel.textContent = `Shift ${String(candidate.shift).padStart(2, "0")}`;
+    const shiftCol = document.createElement("span");
+    shiftCol.className = "bf-row__shift";
+    shiftCol.textContent = `Shift ${String(candidate.shift).padStart(2, "0")}`;
 
-    const preview = document.createElement("code");
-    preview.className = "bf-row__text";
-    preview.textContent = candidate.plaintext;
+    const textCol = document.createElement("code");
+    textCol.className = "bf-row__text";
+    textCol.textContent = candidate.plaintext;
 
-    const scoreLabel = document.createElement("span");
-    scoreLabel.className = "bf-row__score";
-    scoreLabel.textContent = candidate.isRecommended
-      ? `Skor ${candidate.score} ★`
+    const scoreCol = document.createElement("span");
+    scoreCol.className = "bf-row__score";
+    scoreCol.textContent = candidate.isRecommended
+      ? `Skor ${candidate.score} [Terbaik]`
       : `Skor ${candidate.score}`;
 
-    row.append(shiftLabel, preview, scoreLabel);
+    row.append(shiftCol, textCol, scoreCol);
     list.appendChild(row);
   }
 
@@ -236,112 +267,232 @@ export function renderBruteForceOutput(container, result, sourceAlgorithm = "cae
 }
 
 /**
- * Merender log audit keamanan di Panel 3 (Bot Security Log).
+ * Merender alert Format Leakage di Lab Uji Serangan.
  *
- * @param {HTMLElement} container Elemen `[data-js="bot-log"]`.
- * @param {Array<{ status: string, packetId?: string, message: string, timestamp: number }>} entries Daftar event Bot.
+ * @param {HTMLElement} alertEl Elemen alert.
+ * @param {{ hasLeak: boolean, summary: string }} report Laporan kebocoran format.
  */
-export function renderBotLog(container, entries) {
-  if (!entries || entries.length === 0) {
-    renderEmptyPlaceholder(container, "Belum ada verifikasi paket di sisi Security Bot.");
+export function renderLeakAlert(alertEl, report) {
+  alertEl.className = report.hasLeak
+    ? "notice-banner notice-banner--danger"
+    : "notice-banner notice-banner--ok";
+  alertEl.textContent = report.summary;
+}
+
+/**
+ * Merender hasil pengujian cepat di Lab Uji Serangan.
+ *
+ * @param {HTMLElement} container Kontainer hasil uji Lab.
+ * @param {object|null} result Hasil `integrityGuard.verifyProductCode`.
+ */
+export function renderLabVerifyResult(container, result) {
+  if (!result) {
+    const empty = document.createElement("p");
+    empty.className = "empty-placeholder";
+    empty.textContent = "Klik Uji ke Mesin Verifikasi untuk melihat respons Integrity Guard.";
+    container.replaceChildren(empty);
+    return;
+  }
+
+  const card = document.createElement("div");
+  card.className = `lab-result-box lab-result-box--${statusTone(result.status)}`;
+
+  const head = document.createElement("div");
+  head.className = "lab-result-box__head";
+
+  const badge = document.createElement("span");
+  badge.className = `status-badge status-badge--${statusTone(result.status)}`;
+  badge.textContent = result.status;
+
+  const title = document.createElement("strong");
+  title.textContent = result.product
+    ? `${result.product.name} (${result.product.serial})`
+    : "Verifikasi Ditolak";
+
+  head.append(badge, title);
+
+  const reason = document.createElement("p");
+  reason.className = "lab-result-box__reason";
+  reason.textContent = result.reason;
+
+  card.append(head, reason);
+
+  if (result.educationalWarning) {
+    const warn = document.createElement("p");
+    warn.className = "lab-result-box__warn";
+    warn.textContent = result.educationalWarning;
+    card.appendChild(warn);
+  }
+
+  container.replaceChildren(card);
+}
+
+/**
+ * Merender Kartu Sertifikat Hasil Verifikasi pada Portal Pembeli.
+ *
+ * @param {{
+ *   card: HTMLElement,
+ *   badge: HTMLElement,
+ *   title: HTMLElement,
+ *   reason: HTMLElement,
+ *   fields: HTMLElement,
+ *   note: HTMLElement
+ * }} targets Elemen sertifikat Pembeli.
+ * @param {object|null} result Hasil verifikasi produk.
+ */
+export function renderBuyerCertificate(targets, result) {
+  if (!result) {
+    targets.card.className = "certificate-card certificate-card--idle";
+    targets.badge.className = "status-badge status-badge--neutral";
+    targets.badge.textContent = "MENUNGGU KODE";
+    targets.title.textContent = "Siap Memverifikasi Produk";
+    targets.reason.textContent =
+      "Tempelkan kode label tag (DYN::, VIG::, atau CSR::) lalu klik Verifikasi Keaslian.";
+    targets.fields.replaceChildren();
+    targets.note.textContent = "";
+    targets.note.className = "certificate-note is-hidden";
+    return;
+  }
+
+  const tone = statusTone(result.status);
+  targets.card.className = `certificate-card certificate-card--${tone}`;
+  targets.badge.className = `status-badge status-badge--${tone}`;
+  targets.badge.textContent = result.status;
+
+  const titleMap = {
+    AUTHENTIC: "Produk Asli Terverifikasi",
+    CLONED_CODE: "Peringatan: Kode Pernah Diklaim (Indikasi Kloning)",
+    TAMPERED_CODE: "Peringatan: Kode Produk Rusak / Dimodifikasi",
+    INVALID_KEY: "Otentikasi Gagal: Kunci Brand Tidak Cocok",
+    INVALID_FORMAT: "Format Kode Tag Tidak Valid"
+  };
+
+  targets.title.textContent = titleMap[result.status] || "Hasil Verifikasi";
+  targets.reason.textContent = result.reason;
+
+  if (result.product) {
+    const rows = [
+      ["Nama Produk", result.product.name],
+      ["Kategori", result.product.category],
+      ["Nomor Seri", result.product.serial],
+      ["Batch Produksi", result.product.batch],
+      ["Harga Resmi", result.product.price],
+      ["Mode Cipher", result.algorithm || "-"]
+    ];
+
+    if (result.status === "AUTHENTIC" && result.claimedAt) {
+      rows.push(["Waktu Klaim", formatDateTime(result.claimedAt)]);
+    } else if (result.status === "CLONED_CODE" && result.firstClaimedAt) {
+      rows.push(["Waktu Klaim Pertama", formatDateTime(result.firstClaimedAt)]);
+    }
+
+    const fragment = document.createDocumentFragment();
+    for (const [label, value] of rows) {
+      const row = document.createElement("div");
+      row.className = "cert-field-row";
+
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+
+      const dd = document.createElement("dd");
+      dd.textContent = value;
+
+      row.append(dt, dd);
+      fragment.appendChild(row);
+    }
+    targets.fields.replaceChildren(fragment);
+  } else {
+    targets.fields.replaceChildren();
+  }
+
+  if (result.educationalWarning) {
+    targets.note.textContent = result.educationalWarning;
+    targets.note.className = "certificate-note";
+  } else {
+    targets.note.textContent = "";
+    targets.note.className = "certificate-note is-hidden";
+  }
+}
+
+/**
+ * Merender daftar riwayat pengecekan sesi pada Portal Pembeli.
+ *
+ * @param {HTMLElement} container Kontainer riwayat.
+ * @param {Array<{ status: string, summary: string, checkedAt: number }>} history Daftar riwayat.
+ */
+export function renderBuyerHistory(container, history) {
+  if (!history || history.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty-placeholder";
+    empty.textContent = "Belum ada riwayat verifikasi pada sesi ini.";
+    container.replaceChildren(empty);
     return;
   }
 
   const fragment = document.createDocumentFragment();
-  const recentFirst = [...entries].reverse();
+  const recentFirst = [...history].reverse();
 
-  for (const entry of recentFirst) {
-    const row = document.createElement("article");
-    row.className = `bot-log-item bot-log-item--${normalizeStatusClass(entry.status)}`;
+  for (const item of recentFirst) {
+    const row = document.createElement("div");
+    row.className = "history-row";
 
-    const meta = document.createElement("div");
-    meta.className = "bot-log-item__meta";
+    const badge = document.createElement("span");
+    badge.className = `status-badge status-badge--${statusTone(item.status)}`;
+    badge.textContent = item.status;
 
-    const statusTag = document.createElement("strong");
-    statusTag.textContent = entry.packetId ? `${entry.packetId} · ${entry.status}` : entry.status;
+    const text = document.createElement("span");
+    text.className = "history-row__summary";
+    text.textContent = item.summary;
 
-    const timeText = document.createElement("span");
-    timeText.textContent = formatTime(entry.timestamp);
+    const time = document.createElement("span");
+    time.className = "history-row__time mono";
+    time.textContent = formatTime(item.checkedAt);
 
-    const detail = document.createElement("p");
-    detail.className = "bot-log-item__detail";
-    detail.textContent = entry.message;
-
-    meta.append(statusTag, timeText);
-    row.append(meta, detail);
+    row.append(badge, text, time);
     fragment.appendChild(row);
   }
 
   container.replaceChildren(fragment);
 }
 
-/**
- * Memperbarui badge status keamanan utama Bot pada Panel 3.
- *
- * @param {HTMLElement} badgeElement Elemen `[data-js="bot-security-badge"]`.
- * @param {string} status Status keamanan (`VERIFIED`, `INVALID_KEY`, `TAMPERED_PACKET`, `REPLAY_ATTACK`, atau `IDLE`).
- */
-export function renderSecurityBadge(badgeElement, status) {
-  const normalized = String(status || "IDLE");
-  badgeElement.className = `security-badge security-badge--${normalizeStatusClass(normalized)}`;
-  badgeElement.textContent = normalized;
+function statusTone(status) {
+  switch (status) {
+    case "AUTHENTIC":
+      return "ok";
+    case "CLONED_CODE":
+      return "warn";
+    case "TAMPERED_CODE":
+    case "INVALID_KEY":
+    case "INVALID_FORMAT":
+      return "danger";
+    default:
+      return "neutral";
+  }
 }
 
-/**
- * Memperbarui peringatan kebocoran format (Format Leakage) di Panel Sniffer.
- *
- * @param {HTMLElement} alertElement Elemen `[data-js="sniffer-leak-alert"]`.
- * @param {{ hasLeak: boolean, summary: string }} leakReport Laporan dari `detectFormatLeakage`.
- */
-export function renderLeakAlert(alertElement, leakReport) {
-  alertElement.className = leakReport.hasLeak
-    ? "leak-alert leak-alert--danger"
-    : "leak-alert leak-alert--safe";
-  alertElement.textContent = leakReport.summary;
+function truncateText(text, maxLength) {
+  const source = String(text ?? "");
+  if (source.length <= maxLength) {
+    return source;
+  }
+  return `${source.slice(0, maxLength)}...`;
 }
 
-/**
- * Memperbarui teks pesan validasi kunci/input pada Panel 1.
- *
- * @param {HTMLElement} target Elemen `[data-js="client-key-validation"]`.
- * @param {boolean} isValid True jika valid.
- * @param {string} message Teks status validasi.
- */
-export function renderValidationNotice(target, isValid, message) {
-  target.className = isValid
-    ? "validation-msg validation-msg--ok"
-    : "validation-msg validation-msg--error";
-  target.textContent = message;
+function formatDateTime(epochMs) {
+  if (!Number.isFinite(epochMs)) {
+    return "-";
+  }
+  return new Date(epochMs).toLocaleString("id-ID", {
+    dateStyle: "medium",
+    timeStyle: "medium"
+  });
 }
 
-/**
- * Memperbarui elemen pratinjau isi `localStorage`.
- *
- * @param {HTMLElement} target Elemen `[data-js="storage-preview"]`.
- * @param {string} content Teks JSON atau status storage.
- */
-export function renderStoragePreview(target, content) {
-  target.textContent = content;
-}
-
-function renderEmptyPlaceholder(container, message) {
-  const placeholder = document.createElement("p");
-  placeholder.className = "empty-placeholder";
-  placeholder.textContent = message;
-  container.replaceChildren(placeholder);
-}
-
-function normalizeStatusClass(status) {
-  return String(status || "idle")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-");
-}
-
-function formatTime(timestamp) {
-  if (!Number.isFinite(timestamp)) {
+function formatTime(epochMs) {
+  if (!Number.isFinite(epochMs)) {
     return "--:--:--";
   }
-  return new Date(timestamp).toLocaleTimeString("id-ID", {
+  return new Date(epochMs).toLocaleTimeString("id-ID", {
     hour12: false,
     hour: "2-digit",
     minute: "2-digit",

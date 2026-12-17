@@ -1,73 +1,116 @@
 /**
- * @fileoverview Kontrak terpusat seluruh atribut `data-js="..."` agar lapisan HTML/CSS
- * dapat dimodifikasi bebas tanpa memutus binding JavaScript.
+ * @fileoverview Kontrak terpusat seluruh atribut `data-js="..."` untuk VeriSeal
+ * agar struktur UI terpisah bersih dari pengikatan logika JavaScript.
  */
 
 export const DOM_SELECTORS = Object.freeze({
-  // Panel 1: User Client
+  // Header Global
+  globalHeader: "global-header",
+  headerRoleBadge: "header-role-badge",
+  headerCipherStatus: "header-cipher-status",
+  btnLogout: "btn-logout",
+
+  // View 1: Gerbang Login
+  viewLogin: "view-login",
+  loginForm: "login-form",
+  loginUsername: "login-username",
+  loginPassword: "login-password",
+  loginError: "login-error",
+  btnFillAdmin: "btn-fill-admin",
+  btnFillBuyer: "btn-fill-buyer",
+
+  // View 2: Workspace Admin Pabrik & Tabs
+  viewAdmin: "view-admin",
+  tabBtnGenerator: "tab-btn-generator",
+  tabBtnCatalog: "tab-btn-catalog",
+  tabBtnLab: "tab-btn-lab",
+  tabPanelGenerator: "tab-panel-generator",
+  tabPanelCatalog: "tab-panel-catalog",
+  tabPanelLab: "tab-panel-lab",
+
+  // Admin Tab 1: Form Produk & Generator Kode
+  presetContainer: "preset-container",
+  productNameInput: "product-name-input",
+  productCategorySelect: "product-category-select",
+  productSerialInput: "product-serial-input",
+  productBatchInput: "product-batch-input",
+  productPriceInput: "product-price-input",
+  productFormValidation: "product-form-validation",
   cipherSelect: "cipher-select",
-  clientKeyInput: "client-key-input",
-  clientKeyValidation: "client-key-validation",
-  chatInput: "chat-input",
-  charCounter: "char-counter",
-  btnSend: "btn-send",
-  btnSample5x: "btn-sample-5x",
-  quickCmdContainer: "quick-cmd-container",
-  chatHistory: "chat-history",
+  adminKeyInput: "admin-key-input",
+  btnSaveKey: "btn-save-key",
+  adminKeyValidation: "admin-key-validation",
+  btnGenerateCode: "btn-generate-code",
+  btnGenerateBatch: "btn-generate-batch",
+  tagCardSummary: "tag-card-summary",
+  tagCardCodeOutput: "tag-card-code-output",
+  btnCopyTagCode: "btn-copy-tag-code",
+  copyFeedback: "copy-feedback",
+  tagCardAvalanche: "tag-card-avalanche",
 
-  // Panel 2: Live MITM Sniffer & Attack Lab
-  interceptToggle: "intercept-toggle",
-  snifferStatus: "sniffer-status",
-  snifferPayloadInput: "sniffer-payload-input",
-  btnTamperHint: "btn-tamper-hint",
-  btnForwardPacket: "btn-forward-packet",
-  btnReplayPacket: "btn-replay-packet",
-  snifferLeakAlert: "sniffer-leak-alert",
-  snifferLog: "sniffer-log",
-  btnRunFreq: "btn-run-freq",
-  freqChartContainer: "freq-chart-container",
-  entropyValue: "entropy-value",
-  avalancheValue: "avalanche-value",
-  btnRunBruteforce: "btn-run-bruteforce",
-  bruteforceOutput: "bruteforce-output",
-
-  // Panel 3: Security Bot & Encrypted Storage
-  botKeyInput: "bot-key-input",
-  btnSyncKeys: "btn-sync-keys",
-  botSecurityBadge: "bot-security-badge",
-  botLog: "bot-log",
+  // Admin Tab 2: Katalog & Encrypted Storage Inspector
+  catalogCountBadge: "catalog-count-badge",
+  catalogTableBody: "catalog-table-body",
   btnInspectStorage: "btn-inspect-storage",
-  storagePreview: "storage-preview",
   btnExportJson: "btn-export-json",
   btnImportJson: "btn-import-json",
   importFileInput: "import-file-input",
-  btnClearStorage: "btn-clear-storage"
+  btnResetData: "btn-reset-data",
+  storagePreview: "storage-preview",
+
+  // Admin Tab 3: Lab Uji Serangan (Cryptanalysis Lab)
+  labLeakAlert: "lab-leak-alert",
+  btnLabFreq: "btn-lab-freq",
+  labEntropyValue: "lab-entropy-value",
+  labAvalancheValue: "lab-avalanche-value",
+  labFreqChart: "lab-freq-chart",
+  btnLabBruteforce: "btn-lab-bruteforce",
+  labBruteforceOutput: "lab-bruteforce-output",
+  labTamperInput: "lab-tamper-input",
+  btnLabLoadLatest: "btn-lab-load-latest",
+  btnLabTamper: "btn-lab-tamper",
+  btnLabTamper47: "btn-lab-tamper-47",
+  labTestKeyInput: "lab-test-key-input",
+  btnLabVerify: "btn-lab-verify",
+  labVerifyResult: "lab-verify-result",
+
+  // View 3: Portal Pembeli / Verifier
+  viewBuyer: "view-buyer",
+  buyerCodeInput: "buyer-code-input",
+  btnVerifyCode: "btn-verify-code",
+  btnClearBuyer: "btn-clear-buyer",
+  buyerKeyInput: "buyer-key-input",
+  btnBuyerResetKey: "btn-buyer-reset-key",
+  buyerCertCard: "buyer-cert-card",
+  buyerCertBadge: "buyer-cert-badge",
+  buyerCertTitle: "buyer-cert-title",
+  buyerCertReason: "buyer-cert-reason",
+  buyerCertFields: "buyer-cert-fields",
+  buyerCertNote: "buyer-cert-note",
+  buyerHistoryList: "buyer-history-list"
 });
 
 /**
- * Mengambil seluruh elemen DOM yang diwajibkan oleh kontrak `data-js`.
- * Melempar Error deskriptif jika ada atribut yang hilang di HTML.
+ * Mengambil seluruh elemen DOM yang tercantum pada kontrak `DOM_SELECTORS`.
  *
  * @param {ParentNode} [root=document] Node akar tempat pencarian elemen.
  * @returns {Record<keyof typeof DOM_SELECTORS, HTMLElement>} Peta referensi elemen DOM.
  */
 export function resolveDomElements(root = document) {
   const elements = {};
-  const missingKeys = [];
+  const missing = [];
 
-  for (const [propertyName, dataJsValue] of Object.entries(DOM_SELECTORS)) {
+  for (const [propName, dataJsValue] of Object.entries(DOM_SELECTORS)) {
     const found = root.querySelector(`[data-js="${dataJsValue}"]`);
     if (!found) {
-      missingKeys.push(dataJsValue);
+      missing.push(dataJsValue);
     } else {
-      elements[propertyName] = found;
+      elements[propName] = found;
     }
   }
 
-  if (missingKeys.length > 0) {
-    throw new Error(
-      `Kontrak DOM tidak lengkap. Atribut data-js hilang: ${missingKeys.join(", ")}`
-    );
+  if (missing.length > 0) {
+    throw new Error(`Kontrak DOM tidak lengkap. Atribut data-js hilang: ${missing.join(", ")}`);
   }
 
   return elements;

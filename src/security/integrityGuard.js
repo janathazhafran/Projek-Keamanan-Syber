@@ -1,111 +1,170 @@
 /**
- * @fileoverview Penjaga integritas paket (Integrity Guard) untuk mendeteksi secara
- * deterministik: INVALID_KEY, TAMPERED_PACKET, dan REPLAY_ATTACK (berbasis Set).
- * Murni logika tanpa ketergantungan DOM.
+ * @fileoverview Penjaga integritas & anti-kloning VeriSeal (Integrity Guard).
+ * Membedakan secara deterministik status: AUTHENTIC, CLONED_CODE, TAMPERED_CODE,
+ * INVALID_KEY, dan INVALID_FORMAT, serta mendukung ekspor/hidrasi token klaim
+ * agar status klaim bertahan persisten lintas sesi dan refresh halaman.
  */
 
-import { CIPHER_MODES, decryptWithMode } from "../crypto/cipherFactory.js";
+import { CIPHER_MODES, decryptProductTag } from "../crypto/cipherFactory.js";
 
-export const SECURITY_STATUS = Object.freeze({
-  VERIFIED: "VERIFIED",
+export const VERIFY_STATUS = Object.freeze({
+  AUTHENTIC: "AUTHENTIC",
+  CLONED_CODE: "CLONED_CODE",
+  TAMPERED_CODE: "TAMPERED_CODE",
   INVALID_KEY: "INVALID_KEY",
-  TAMPERED_PACKET: "TAMPERED_PACKET",
-  REPLAY_ATTACK: "REPLAY_ATTACK"
+  INVALID_FORMAT: "INVALID_FORMAT"
 });
 
 /**
- * Membuat instance Integrity Guard dengan cache token replay terisolasi (`Set`).
+ * Membuat instance Integrity Guard dengan penyimpanan token klaim persisten (`Map`).
  *
  * @returns {{
- *   verifyAndDecrypt: (params: { algorithm: string, ciphertext: string, key: string|number }) => object,
- *   hasSeenToken: (token: string) => boolean,
- *   getSeenTokenCount: () => number,
- *   resetReplayCache: () => void
+ *   verifyProductCode: (params: { code: string, key: string|number, recordClaim?: boolean }) => object,
+ *   exportClaimedTokens: () => Array<{ token: string, claimedAt: number, serial: string, productName: string }>,
+ *   hydrateClaimedTokens: (entries: unknown[]) => void,
+ *   hasClaimedToken: (token: string) => boolean,
+ *   getClaimedCount: () => number,
+ *   resetClaimedTokens: () => void
  * }} API Integrity Guard.
  */
 export function createIntegrityGuard() {
-  const seenReplayTokens = new Set();
+  const claimedTokens = new Map();
 
   /**
-   * Memverifikasi dan mendekripsi paket yang tiba di sisi Bot.
-   * Urutan deterministik untuk dynamic-sub:
-   * 1. Cek header "AUTH" -> gagal berarti INVALID_KEY.
-   * 2. Cek JSON body & tag "VERIFIED" -> gagal berarti TAMPERED_PACKET.
-   * 3. Cek `salt:ts` di `Set` -> duplikat berarti REPLAY_ATTACK.
+   * Memverifikasi keaslian kode tag produk dengan kunci verifier/brand.
    *
-   * @param {{ algorithm: string, ciphertext: string, key: string|number }} params Parameter dekripsi paket.
+   * @param {{ code: string, key: string|number, recordClaim?: boolean }} params Input verifikasi.
    * @returns {{
    *   ok: boolean,
    *   status: string,
-   *   plaintext?: string,
+   *   algorithm?: string,
+   *   isClassical?: boolean,
+   *   product?: { name: string, category: string, serial: string, batch: string, price: string },
+   *   claimedAt?: number,
+   *   firstClaimedAt?: number,
    *   replayToken?: string,
-   *   hasCryptographicAuth: boolean,
+   *   educationalWarning?: string,
    *   reason: string
-   * }} Hasil verifikasi keamanan paket.
+   * }} Hasil verifikasi sertifikat produk.
    */
-  function verifyAndDecrypt({ algorithm, ciphertext, key }) {
-    const result = decryptWithMode(algorithm, ciphertext, key);
+  function verifyProductCode({ code, key, recordClaim = true }) {
+    const result = decryptProductTag(code, key);
 
     if (!result.ok) {
       return {
         ok: false,
-        status: result.status || SECURITY_STATUS.INVALID_KEY,
-        hasCryptographicAuth: algorithm === CIPHER_MODES.DYNAMIC_SUB,
-        reason: result.reason || "Paket ditolak oleh Integrity Guard."
+        status: result.status || VERIFY_STATUS.INVALID_FORMAT,
+        algorithm: result.algorithm,
+        isClassical: result.isClassical,
+        reason: result.reason || "Kode gagal diverifikasi."
       };
     }
 
-    if (algorithm === CIPHER_MODES.DYNAMIC_SUB) {
-      const replayToken = result.replayToken;
-      if (typeof replayToken === "string" && seenReplayTokens.has(replayToken)) {
+    if (result.algorithm === CIPHER_MODES.DYNAMIC_SUB) {
+      const token = result.replayToken;
+      if (typeof token === "string" && claimedTokens.has(token)) {
+        const firstClaim = claimedTokens.get(token);
         return {
           ok: false,
-          status: SECURITY_STATUS.REPLAY_ATTACK,
-          replayToken,
-          hasCryptographicAuth: true,
-          reason: `Replay Attack terdeteksi! Token sesi (${replayToken}) sudah pernah diproses sebelumnya.`
+          status: VERIFY_STATUS.CLONED_CODE,
+          algorithm: result.algorithm,
+          isClassical: false,
+          product: result.product,
+          firstClaimedAt: firstClaim.claimedAt,
+          replayToken: token,
+          reason: `Kode produk asli (${result.product.serial}) sudah pernah diklaim sebelumnya. Indikasi penggandaan/kloning stiker QR.`
         };
       }
 
-      if (typeof replayToken === "string") {
-        seenReplayTokens.add(replayToken);
+      const claimedAt = Date.now();
+      if (recordClaim && typeof token === "string") {
+        claimedTokens.set(token, {
+          claimedAt,
+          serial: result.product.serial,
+          productName: result.product.name
+        });
       }
 
       return {
         ok: true,
-        status: SECURITY_STATUS.VERIFIED,
-        plaintext: result.plaintext,
-        replayToken,
-        hasCryptographicAuth: true,
-        reason: 'Header "AUTH", tag payload "VERIFIED", dan keunikan salt:ts lolos seluruh pemeriksaan.'
+        status: VERIFY_STATUS.AUTHENTIC,
+        algorithm: result.algorithm,
+        isClassical: false,
+        product: result.product,
+        claimedAt,
+        replayToken: token,
+        reason: 'Header "AUTH", integritas payload JSON "VERIFIED", dan keunikan token salt:ts tervalidasi penuh.'
       };
     }
 
     return {
       ok: true,
-      status: SECURITY_STATUS.VERIFIED,
-      plaintext: result.plaintext,
-      hasCryptographicAuth: false,
-      reason: `Dekripsi ${algorithm} selesai (Catatan: mode klasik mod 26 tidak memiliki proteksi integritas/replay).`
+      status: VERIFY_STATUS.AUTHENTIC,
+      algorithm: result.algorithm,
+      isClassical: true,
+      product: result.product,
+      claimedAt: Date.now(),
+      educationalWarning:
+        "Catatan Edukatif: Mode klasik (mod 26) tidak memiliki proteksi anti-cloning (token salt:ts) maupun anti-tampering pada isi data.",
+      reason: `Dekripsi mode ${result.algorithm} berhasil tanpa proteksi anti-kloning.`
     };
   }
 
-  function hasSeenToken(token) {
-    return seenReplayTokens.has(token);
+  function exportClaimedTokens() {
+    const exported = [];
+    for (const [token, info] of claimedTokens.entries()) {
+      exported.push({
+        token,
+        claimedAt: info.claimedAt,
+        serial: info.serial,
+        productName: info.productName
+      });
+    }
+    return exported;
   }
 
-  function getSeenTokenCount() {
-    return seenReplayTokens.size;
+  function hydrateClaimedTokens(entries) {
+    claimedTokens.clear();
+    if (!Array.isArray(entries)) {
+      return;
+    }
+
+    for (const entry of entries) {
+      if (
+        entry &&
+        typeof entry === "object" &&
+        typeof entry.token === "string" &&
+        entry.token.length > 0 &&
+        typeof entry.claimedAt === "number" &&
+        Number.isFinite(entry.claimedAt)
+      ) {
+        claimedTokens.set(entry.token, {
+          claimedAt: entry.claimedAt,
+          serial: typeof entry.serial === "string" ? entry.serial : "",
+          productName: typeof entry.productName === "string" ? entry.productName : ""
+        });
+      }
+    }
   }
 
-  function resetReplayCache() {
-    seenReplayTokens.clear();
+  function hasClaimedToken(token) {
+    return claimedTokens.has(token);
+  }
+
+  function getClaimedCount() {
+    return claimedTokens.size;
+  }
+
+  function resetClaimedTokens() {
+    claimedTokens.clear();
   }
 
   return {
-    verifyAndDecrypt,
-    hasSeenToken,
-    getSeenTokenCount,
-    resetReplayCache
+    verifyProductCode,
+    exportClaimedTokens,
+    hydrateClaimedTokens,
+    hasClaimedToken,
+    getClaimedCount,
+    resetClaimedTokens
   };
 }
