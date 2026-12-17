@@ -1,13 +1,13 @@
 /**
- * @fileoverview Kontrak terpusat seluruh atribut `data-js="..."` untuk VeriSeal
- * agar struktur UI terpisah bersih dari pengikatan logika JavaScript.
+ * @fileoverview Kontrak terpusat seluruh atribut `data-js="..."` untuk VeriSeal.
+ * Memisahkan selektor inti (`CORE_DOM_SELECTORS`) dari selektor addendum (`ADDENDUM_DOM_SELECTORS`)
+ * agar penggabungan desain UI eksternal bersifat null-safe tanpa memicu crash.
  */
 
-export const DOM_SELECTORS = Object.freeze({
+export const CORE_DOM_SELECTORS = Object.freeze({
   // Header Global
   globalHeader: "global-header",
   headerRoleBadge: "header-role-badge",
-  headerCipherStatus: "header-cipher-status",
   btnLogout: "btn-logout",
 
   // View 1: Gerbang Login
@@ -58,7 +58,7 @@ export const DOM_SELECTORS = Object.freeze({
   btnResetData: "btn-reset-data",
   storagePreview: "storage-preview",
 
-  // Admin Tab 3: Lab Uji Serangan (Cryptanalysis Lab)
+  // Admin Tab 3: Audit Keamanan Cipher (Internal QA)
   labLeakAlert: "lab-leak-alert",
   btnLabFreq: "btn-lab-freq",
   labEntropyValue: "lab-entropy-value",
@@ -90,27 +90,58 @@ export const DOM_SELECTORS = Object.freeze({
   buyerHistoryList: "buyer-history-list"
 });
 
+export const ADDENDUM_DOM_SELECTORS = Object.freeze({
+  // Admin Tab 2: 4 Counter Operasional, Filter Katalog & Log Insiden
+  statTotalProducts: "stat-total-products",
+  statClaimedProducts: "stat-claimed-products",
+  statRevokedProducts: "stat-revoked-products",
+  statTotalIncidents: "stat-total-incidents",
+  catalogSearchInput: "catalog-search-input",
+  catalogCategoryFilter: "catalog-category-filter",
+  incidentLogList: "incident-log-list",
+
+  // Portal Pembeli: Laporan Penjual, Cetak Sertifikat & Koleksi
+  sellerReportBox: "seller-report-box",
+  sellerStoreInput: "seller-store-input",
+  sellerNoteInput: "seller-note-input",
+  btnSubmitSellerReport: "btn-submit-seller-report",
+  sellerReportFeedback: "seller-report-feedback",
+  btnPrintCertificate: "btn-print-certificate",
+  buyerCollectionList: "buyer-collection-list"
+});
+
+export const DOM_SELECTORS = Object.freeze({
+  ...CORE_DOM_SELECTORS,
+  ...ADDENDUM_DOM_SELECTORS
+});
+
 /**
- * Mengambil seluruh elemen DOM yang tercantum pada kontrak `DOM_SELECTORS`.
+ * Mengambil elemen DOM terpusat secara null-safe untuk seluruh selektor addendum.
+ * Hanya melempar Error apabila selektor inti (`CORE_DOM_SELECTORS`) hilang;
+ * selektor tambahan yang belum ada di HTML dikembalikan sebagai `null`.
  *
  * @param {ParentNode} [root=document] Node akar tempat pencarian elemen.
- * @returns {Record<keyof typeof DOM_SELECTORS, HTMLElement>} Peta referensi elemen DOM.
+ * @returns {Record<keyof typeof DOM_SELECTORS, HTMLElement|null>} Peta referensi elemen DOM.
  */
 export function resolveDomElements(root = document) {
   const elements = {};
-  const missing = [];
+  const missingCore = [];
 
-  for (const [propName, dataJsValue] of Object.entries(DOM_SELECTORS)) {
+  for (const [propName, dataJsValue] of Object.entries(CORE_DOM_SELECTORS)) {
     const found = root.querySelector(`[data-js="${dataJsValue}"]`);
     if (!found) {
-      missing.push(dataJsValue);
+      missingCore.push(dataJsValue);
     } else {
       elements[propName] = found;
     }
   }
 
-  if (missing.length > 0) {
-    throw new Error(`Kontrak DOM tidak lengkap. Atribut data-js hilang: ${missing.join(", ")}`);
+  if (missingCore.length > 0) {
+    throw new Error(`Kontrak DOM inti tidak lengkap. Atribut hilang: ${missingCore.join(", ")}`);
+  }
+
+  for (const [propName, dataJsValue] of Object.entries(ADDENDUM_DOM_SELECTORS)) {
+    elements[propName] = root.querySelector(`[data-js="${dataJsValue}"]`);
   }
 
   return elements;

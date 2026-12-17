@@ -1,7 +1,7 @@
 /**
- * @fileoverview Entry point aplikasi VeriSeal. Mengatur login berbasis peran,
- * perpindahan view Admin Pabrik (3 tab) vs Portal Pembeli, generator kode tag produk,
- * lab kriptanalisis, serta persistensi katalog dan token klaim anti-kloning.
+ * @fileoverview Entry point aplikasi VeriSeal. Mengatur autentikasi role-based,
+ * generator produk, pre-seeding, status REVOKED_CODE, log insiden, laporan penjual,
+ * koleksi pembeli, serta integrasi null-safe terhadap elemen kontrak DOM.
  */
 
 import {
@@ -13,18 +13,25 @@ import {
   ROLES
 } from "./core/authService.js";
 import {
+  addProductToBuyerCollection,
+  appendCatalogLifecycleEvent,
+  computeAdminStats,
   createBatchProductRecords,
   createProductTagRecord,
+  createSecurityIncident,
+  filterCatalogProducts,
+  findCatalogProduct,
   markCatalogProductClaimed,
-  PRODUCT_PRESETS
+  PRODUCT_PRESETS,
+  submitSellerReport,
+  toggleRevokeProduct
 } from "./core/productService.js";
 import {
-  clearRegistryState,
-  createDefaultRegistryState,
   exportRegistryAsJson,
   inspectRegistryRaw,
   loadRegistryState,
   parseImportedRegistryJson,
+  resetRegistryToSeed,
   saveRegistryState
 } from "./core/storageAdapter.js";
 import {
@@ -38,7 +45,6 @@ import {
   CIPHER_MODES,
   DEFAULT_KEYS,
   parseTagCode,
-  stripProtocolPrefix,
   validateKeyForMode
 } from "./crypto/cipherFactory.js";
 import { runCaesarBruteForce } from "./security/bruteForceSim.js";
@@ -50,16 +56,33 @@ import {
 import { createIntegrityGuard } from "./security/integrityGuard.js";
 import { resolveDomElements } from "./ui/domContract.js";
 import {
+  renderAdminStats,
   renderBruteForceOutput,
   renderBuyerCertificate,
+  renderBuyerCollections,
   renderBuyerHistory,
   renderCatalogTable,
   renderFrequencyChart,
   renderGeneratedTagCard,
+  renderIncidentLog,
   renderLabVerifyResult,
   renderLeakAlert,
   renderValidationMessage
 } from "./ui/renderer.js";
+
+const INCIDENT_THREAT_TYPES = new Set([
+  "CLONED_CODE",
+  "TAMPERED_CODE",
+  "INVALID_KEY",
+  "REVOKED_CODE"
+]);
+
+function bindEvent(element, eventName, handler) {
+  if (!element) {
+    return;
+  }
+  element.addEventListener(eventName, handler);
+}
 
 function initializeVeriSealApp() {
   const elements = resolveDomElements(document);
@@ -77,8 +100,8 @@ function initializeVeriSealApp() {
     lastBruteForceResult: null,
     lastBruteForceAlgorithm: CIPHER_MODES.CAESAR,
     lastBuyerVerifyResult: null,
-    lastLabVerifyResult: null,
-    buyerOverrideKey: null
+    lastIncidentId: null,
+    lastLabVerifyResult: null
   };
 
   function persistAllState() {
@@ -98,7 +121,6 @@ function initializeVeriSealApp() {
       uiState.session.role === ROLES.ADMIN
         ? "status-badge status-badge--info"
         : "status-badge status-badge--ok";
-    elements.headerCipherStatus.textContent = `${registry.activeAlgorithm} · Kunci: ${registry.activeBrandKey}`;
   }
 
   function switchActiveRoleView() {
@@ -148,7 +170,7 @@ function initializeVeriSealApp() {
         elements.labTamperInput.value = uiState.lastGeneratedRecord.code;
       }
     } else if (tabKey === "catalog") {
-      renderCatalogTable(elements.catalogTableBody, elements.catalogCountBadge, registry.products);
+      renderCatalogAndIncidents();
     }
   }
 
@@ -160,7 +182,6 @@ function initializeVeriSealApp() {
   }
 
   function syncBuyerKeyToBrand() {
-    uiState.buyerOverrideKey = null;
     elements.buyerKeyInput.value = registry.activeBrandKey;
   }
 
@@ -168,6 +189,31 @@ function initializeVeriSealApp() {
     const validation = validateKeyForMode(elements.cipherSelect.value, elements.adminKeyInput.value);
     renderValidationMessage(elements.adminKeyValidation, validation.valid, validation.message);
     return validation;
+  }
+
+  function renderCatalogAndIncidents() {
+    const stats = computeAdminStats(registry.products, registry.securityIncidents);
+    renderAdminStats(
+      {
+        totalEl: elements.statTotalProducts,
+        claimedEl: elements.statClaimedProducts,
+        revokedEl: elements.statRevokedProducts,
+        incidentsEl: elements.statTotalIncidents
+      },
+      stats
+    );
+
+    const searchQuery = elements.catalogSearchInput ? elements.catalogSearchInput.value : "";
+    const category = elements.catalogCategoryFilter ? elements.catalogCategoryFilter.value : "ALL";
+    const filtered = filterCatalogProducts(registry.products, { searchQuery, category });
+
+    renderCatalogTable(
+      elements.catalogTableBody,
+      elements.catalogCountBadge,
+      filtered,
+      registry.products.length
+    );
+    renderIncidentLog(elements.incidentLogList, registry.securityIncidents);
   }
 
   function renderAdminViews() {
@@ -181,7 +227,7 @@ function initializeVeriSealApp() {
       uiState.lastGeneratedRecord,
       uiState.lastAvalancheSummary
     );
-    renderCatalogTable(elements.catalogTableBody, elements.catalogCountBadge, registry.products);
+    renderCatalogAndIncidents();
     refreshLabAnalytics();
     renderLabVerifyResult(elements.labVerifyResult, uiState.lastLabVerifyResult);
     renderBruteForceOutput(
@@ -199,11 +245,17 @@ function initializeVeriSealApp() {
         title: elements.buyerCertTitle,
         reason: elements.buyerCertReason,
         fields: elements.buyerCertFields,
-        note: elements.buyerCertNote
+        note: elements.buyerCertNote,
+        printBtn: elements.btnPrintCertificate,
+        sellerReportBox: elements.sellerReportBox
       },
       uiState.lastBuyerVerifyResult
     );
     renderBuyerHistory(elements.buyerHistoryList, registry.verificationHistory);
+
+    const buyerAccount = uiState.session?.username || "pembeli";
+    const items = registry.buyerCollections[buyerAccount] || [];
+    renderBuyerCollections(elements.buyerCollectionList, items);
   }
 
   function refreshLabAnalytics() {
@@ -275,6 +327,86 @@ function initializeVeriSealApp() {
     elements.productFormValidation.textContent = "";
   }
 
+  /**
+   * Alur terpusat verifikasi kode termasuk deteksi REVOKED_CODE, pencatatan lifecycle,
+   * log insiden pemalsuan otomatis, dan penambahan koleksi barang asli pembeli.
+   */
+  function executeVerificationFlow({ rawCode, key, actor, recordClaim, recordIncident }) {
+    const preCheck = integrityGuard.verifyProductCode({
+      code: rawCode,
+      key,
+      recordClaim: false
+    });
+
+    const matchedCatalog = findCatalogProduct(
+      registry.products,
+      rawCode,
+      preCheck.product,
+      preCheck.algorithm
+    );
+
+    let finalResult = preCheck;
+
+    if (
+      (preCheck.ok || preCheck.status === "CLONED_CODE") &&
+      matchedCatalog &&
+      matchedCatalog.revoked === true
+    ) {
+      finalResult = {
+        ok: false,
+        status: "REVOKED_CODE",
+        algorithm: preCheck.algorithm,
+        isClassical: preCheck.isClassical,
+        product: preCheck.product,
+        reason: `Produk ditarik pabrik atau dilaporkan hilang: ${matchedCatalog.revokedReason || "Tag berstatus REVOKED."}`
+      };
+    } else if (preCheck.ok && preCheck.status === "AUTHENTIC" && recordClaim) {
+      const committed = integrityGuard.verifyProductCode({
+        code: rawCode,
+        key,
+        recordClaim: true
+      });
+      finalResult = committed;
+
+      markCatalogProductClaimed(registry.products, rawCode, committed.claimedAt, actor);
+      if (recordIncident) {
+        addProductToBuyerCollection(
+          registry.buyerCollections,
+          actor,
+          committed.product,
+          committed.algorithm,
+          committed.claimedAt,
+          rawCode
+        );
+      }
+    } else if (preCheck.status === "CLONED_CODE" && recordIncident) {
+      appendCatalogLifecycleEvent(
+        registry.products,
+        rawCode,
+        preCheck.product,
+        preCheck.algorithm,
+        "PERCOBAAN_KLONING",
+        actor,
+        "Terdeteksi verifikasi ulang pada kode yang sudah diklaim."
+      );
+    }
+
+    if (recordIncident && INCIDENT_THREAT_TYPES.has(finalResult.status)) {
+      const incident = createSecurityIncident({
+        buyerAccount: actor,
+        threatType: finalResult.status,
+        product: finalResult.product,
+        rawCode
+      });
+      registry.securityIncidents.push(incident);
+      uiState.lastIncidentId = incident.id;
+    } else if (recordIncident) {
+      uiState.lastIncidentId = null;
+    }
+
+    return finalResult;
+  }
+
   function handleSaveBrandKey() {
     const guard = assertAdminRole(uiState.session);
     if (!guard.authorized) {
@@ -315,7 +447,8 @@ function initializeVeriSealApp() {
     const created = createProductTagRecord({
       product: readProductFormInput(),
       algorithm: elements.cipherSelect.value,
-      masterKey: elements.adminKeyInput.value
+      masterKey: elements.adminKeyInput.value,
+      actor: uiState.session.username
     });
 
     if (!created.ok) {
@@ -357,7 +490,8 @@ function initializeVeriSealApp() {
       baseProduct: readProductFormInput(),
       algorithm: elements.cipherSelect.value,
       masterKey: elements.adminKeyInput.value,
-      count: 5
+      count: 5,
+      actor: uiState.session.username
     });
 
     if (!batchResult.ok) {
@@ -424,7 +558,6 @@ function initializeVeriSealApp() {
     let targetIndex = Math.floor(payload.length / 2);
 
     if (algorithm === CIPHER_MODES.DYNAMIC_SUB && payload.length >= 9) {
-      // Pastikan mutasi selalu berada pada bagian encBody (indeks >= 8)
       targetIndex = Math.min(payload.length - 1, 8 + Math.floor((payload.length - 8) / 2));
     }
 
@@ -442,15 +575,13 @@ function initializeVeriSealApp() {
       return;
     }
 
-    const result = integrityGuard.verifyProductCode({
-      code: elements.labTamperInput.value,
+    const result = executeVerificationFlow({
+      rawCode: elements.labTamperInput.value,
       key: elements.labTestKeyInput.value,
-      recordClaim: true
+      actor: uiState.session.username,
+      recordClaim: true,
+      recordIncident: false
     });
-
-    if (result.ok && result.status === "AUTHENTIC") {
-      markCatalogProductClaimed(registry.products, elements.labTamperInput.value, result.claimedAt);
-    }
 
     uiState.lastLabVerifyResult = result;
     persistAllState();
@@ -483,16 +614,15 @@ function initializeVeriSealApp() {
   function handleBuyerVerify() {
     const rawCode = elements.buyerCodeInput.value;
     const keyToUse = elements.buyerKeyInput.value;
+    const buyerAccount = uiState.session?.username || "pembeli";
 
-    const result = integrityGuard.verifyProductCode({
-      code: rawCode,
+    const result = executeVerificationFlow({
+      rawCode,
       key: keyToUse,
-      recordClaim: true
+      actor: buyerAccount,
+      recordClaim: true,
+      recordIncident: true
     });
-
-    if (result.ok && result.status === "AUTHENTIC") {
-      markCatalogProductClaimed(registry.products, rawCode, result.claimedAt);
-    }
 
     uiState.lastBuyerVerifyResult = result;
     registry.verificationHistory.push({
@@ -503,8 +633,45 @@ function initializeVeriSealApp() {
       checkedAt: Date.now()
     });
 
+    if (elements.sellerStoreInput) {
+      elements.sellerStoreInput.value = "";
+    }
+    if (elements.sellerNoteInput) {
+      elements.sellerNoteInput.value = "";
+    }
+    if (elements.sellerReportFeedback) {
+      elements.sellerReportFeedback.textContent = "";
+    }
+
     persistAllState();
     renderBuyerViews();
+  }
+
+  function handleSubmitSellerReport() {
+    if (!uiState.lastIncidentId || !elements.sellerStoreInput) {
+      return;
+    }
+
+    const storeName = elements.sellerStoreInput.value;
+    const note = elements.sellerNoteInput ? elements.sellerNoteInput.value : "";
+    const submitted = submitSellerReport(
+      registry.securityIncidents,
+      uiState.lastIncidentId,
+      storeName,
+      note
+    );
+
+    if (!submitted.ok) {
+      renderValidationMessage(elements.sellerReportFeedback, false, submitted.reason);
+      return;
+    }
+
+    persistAllState();
+    renderValidationMessage(
+      elements.sellerReportFeedback,
+      true,
+      `Laporan toko "${submitted.incident.sellerReport.storeName}" tercatat dan diteruskan ke Admin.`
+    );
   }
 
   async function copyTextWithFeedback(textToCopy, feedbackEl) {
@@ -595,18 +762,28 @@ function initializeVeriSealApp() {
       return;
     }
 
-    clearRegistryState();
-    const fresh = createDefaultRegistryState();
-    Object.assign(registry, fresh);
-    integrityGuard.resetClaimedTokens();
+    const resetResult = resetRegistryToSeed();
+    Object.assign(registry, resetResult.state);
+    integrityGuard.hydrateClaimedTokens(registry.claimedTokens);
 
-    uiState.lastGeneratedRecord = null;
-    uiState.lastAvalancheSummary = "Avalanche: -- (buat minimal 2 kode untuk membandingkan)";
+    uiState.lastGeneratedRecord = registry.products[0] ?? null;
+    uiState.lastAvalancheSummary = computeLatestAvalancheText(
+      registry.products,
+      registry.activeAlgorithm
+    );
     uiState.lastBruteForceResult = null;
     uiState.lastLabVerifyResult = null;
     uiState.lastBuyerVerifyResult = null;
-    elements.labTamperInput.value = "";
+    uiState.lastIncidentId = null;
+
+    elements.labTamperInput.value = uiState.lastGeneratedRecord?.code || "";
     elements.buyerCodeInput.value = "";
+    if (elements.catalogSearchInput) {
+      elements.catalogSearchInput.value = "";
+    }
+    if (elements.catalogCategoryFilter) {
+      elements.catalogCategoryFilter.value = "ALL";
+    }
 
     syncAdminControlsFromRegistry();
     updateHeaderStatus();
@@ -615,7 +792,7 @@ function initializeVeriSealApp() {
   }
 
   // Event Binding: Login & Logout
-  elements.btnFillAdmin.addEventListener("click", () => {
+  bindEvent(elements.btnFillAdmin, "click", () => {
     const adminAcc = DEMO_ACCOUNTS.find((acc) => acc.role === ROLES.ADMIN);
     if (adminAcc) {
       elements.loginUsername.value = adminAcc.username;
@@ -624,7 +801,7 @@ function initializeVeriSealApp() {
     }
   });
 
-  elements.btnFillBuyer.addEventListener("click", () => {
+  bindEvent(elements.btnFillBuyer, "click", () => {
     const buyerAcc = DEMO_ACCOUNTS.find((acc) => acc.role === ROLES.BUYER);
     if (buyerAcc) {
       elements.loginUsername.value = buyerAcc.username;
@@ -633,7 +810,7 @@ function initializeVeriSealApp() {
     }
   });
 
-  elements.loginForm.addEventListener("submit", (event) => {
+  bindEvent(elements.loginForm, "submit", (event) => {
     event.preventDefault();
     const auth = loginWithCredentials(elements.loginUsername.value, elements.loginPassword.value);
     if (!auth.ok) {
@@ -648,20 +825,21 @@ function initializeVeriSealApp() {
     switchActiveRoleView();
   });
 
-  elements.btnLogout.addEventListener("click", () => {
+  bindEvent(elements.btnLogout, "click", () => {
     logoutSession();
     uiState.session = null;
     uiState.lastBuyerVerifyResult = null;
+    uiState.lastIncidentId = null;
     switchActiveRoleView();
   });
 
   // Event Binding: Admin Tabs
-  elements.tabBtnGenerator.addEventListener("click", () => switchAdminTab("generator"));
-  elements.tabBtnCatalog.addEventListener("click", () => switchAdminTab("catalog"));
-  elements.tabBtnLab.addEventListener("click", () => switchAdminTab("lab"));
+  bindEvent(elements.tabBtnGenerator, "click", () => switchAdminTab("generator"));
+  bindEvent(elements.tabBtnCatalog, "click", () => switchAdminTab("catalog"));
+  bindEvent(elements.tabBtnLab, "click", () => switchAdminTab("lab"));
 
   // Event Binding: Admin Tab 1 (Generator)
-  elements.presetContainer.addEventListener("click", (event) => {
+  bindEvent(elements.presetContainer, "click", (event) => {
     const btn = event.target.closest("button[data-preset]");
     if (!btn) {
       return;
@@ -678,62 +856,90 @@ function initializeVeriSealApp() {
     hideProductFormError();
   });
 
-  elements.cipherSelect.addEventListener("change", handleCipherModeChange);
-  elements.adminKeyInput.addEventListener("input", validateAdminKeyInput);
-  elements.btnSaveKey.addEventListener("click", handleSaveBrandKey);
-  elements.btnGenerateCode.addEventListener("click", handleGenerateSingleProduct);
-  elements.btnGenerateBatch.addEventListener("click", handleGenerateFiveBatch);
-  elements.btnCopyTagCode.addEventListener("click", () => {
+  bindEvent(elements.cipherSelect, "change", handleCipherModeChange);
+  bindEvent(elements.adminKeyInput, "input", validateAdminKeyInput);
+  bindEvent(elements.btnSaveKey, "click", handleSaveBrandKey);
+  bindEvent(elements.btnGenerateCode, "click", handleGenerateSingleProduct);
+  bindEvent(elements.btnGenerateBatch, "click", handleGenerateFiveBatch);
+  bindEvent(elements.btnCopyTagCode, "click", () => {
     copyTextWithFeedback(uiState.lastGeneratedRecord?.code || "", elements.copyFeedback);
   });
 
-  // Event Binding: Admin Tab 2 (Catalog & Storage)
-  elements.catalogTableBody.addEventListener("click", (event) => {
+  // Event Binding: Admin Tab 2 (Catalog, Filter, Revoke, Storage)
+  bindEvent(elements.catalogSearchInput, "input", renderCatalogAndIncidents);
+  bindEvent(elements.catalogCategoryFilter, "change", renderCatalogAndIncidents);
+
+  bindEvent(elements.catalogTableBody, "click", (event) => {
     const copyBtn = event.target.closest("button[data-copy-code]");
-    if (!copyBtn) {
+    if (copyBtn) {
+      const code = copyBtn.getAttribute("data-copy-code") || "";
+      copyTextWithFeedback(code, null);
+      const prevText = copyBtn.textContent;
+      copyBtn.textContent = "Tersalin";
+      setTimeout(() => {
+        copyBtn.textContent = prevText;
+      }, 1500);
       return;
     }
-    const code = copyBtn.getAttribute("data-copy-code") || "";
-    copyTextWithFeedback(code, null);
-    const prevText = copyBtn.textContent;
-    copyBtn.textContent = "Tersalin";
-    setTimeout(() => {
-      copyBtn.textContent = prevText;
-    }, 1500);
+
+    const revokeBtn = event.target.closest("button[data-revoke-id]");
+    if (revokeBtn) {
+      const productId = revokeBtn.getAttribute("data-revoke-id") || "";
+      const outcome = toggleRevokeProduct(
+        registry.products,
+        productId,
+        "Tag ditarik oleh Admin Pabrik.",
+        uiState.session
+      );
+      if (outcome.ok) {
+        persistAllState();
+        renderCatalogAndIncidents();
+      }
+    }
   });
 
-  elements.btnInspectStorage.addEventListener("click", () => {
+  bindEvent(elements.btnInspectStorage, "click", () => {
     elements.storagePreview.textContent = inspectRegistryRaw();
   });
-  elements.btnExportJson.addEventListener("click", handleExportJson);
-  elements.btnImportJson.addEventListener("click", () => {
+  bindEvent(elements.btnExportJson, "click", handleExportJson);
+  bindEvent(elements.btnImportJson, "click", () => {
     elements.importFileInput.value = "";
     elements.importFileInput.click();
   });
-  elements.importFileInput.addEventListener("change", handleImportJsonFile);
-  elements.btnResetData.addEventListener("click", handleResetAllData);
+  bindEvent(elements.importFileInput, "change", handleImportJsonFile);
+  bindEvent(elements.btnResetData, "click", handleResetAllData);
 
-  // Event Binding: Admin Tab 3 (Attack Lab)
-  elements.btnLabFreq.addEventListener("click", refreshLabAnalytics);
-  elements.btnLabBruteforce.addEventListener("click", handleLabBruteForce);
-  elements.btnLabLoadLatest.addEventListener("click", () => {
+  // Event Binding: Admin Tab 3 (Audit Keamanan Cipher)
+  bindEvent(elements.btnLabFreq, "click", refreshLabAnalytics);
+  bindEvent(elements.btnLabBruteforce, "click", handleLabBruteForce);
+  bindEvent(elements.btnLabLoadLatest, "click", () => {
     const latest = registry.products[registry.products.length - 1];
     if (latest) {
       elements.labTamperInput.value = latest.code;
     }
   });
-  elements.btnLabTamper.addEventListener("click", () => handleLabTamper(1));
-  elements.btnLabTamper47.addEventListener("click", () => handleLabTamper(47));
-  elements.btnLabVerify.addEventListener("click", handleLabRunVerify);
+  bindEvent(elements.btnLabTamper, "click", () => handleLabTamper(1));
+  bindEvent(elements.btnLabTamper47, "click", () => handleLabTamper(47));
+  bindEvent(elements.btnLabVerify, "click", handleLabRunVerify);
 
-  // Event Binding: Buyer Portal
-  elements.btnVerifyCode.addEventListener("click", handleBuyerVerify);
-  elements.btnClearBuyer.addEventListener("click", () => {
+  // Event Binding: Buyer Portal (Verify, Seller Report, Print Certificate)
+  bindEvent(elements.btnVerifyCode, "click", handleBuyerVerify);
+  bindEvent(elements.btnClearBuyer, "click", () => {
     elements.buyerCodeInput.value = "";
     uiState.lastBuyerVerifyResult = null;
+    uiState.lastIncidentId = null;
+    if (elements.sellerReportFeedback) {
+      elements.sellerReportFeedback.textContent = "";
+    }
     renderBuyerViews();
   });
-  elements.btnBuyerResetKey.addEventListener("click", syncBuyerKeyToBrand);
+  bindEvent(elements.btnBuyerResetKey, "click", syncBuyerKeyToBrand);
+  bindEvent(elements.btnSubmitSellerReport, "click", handleSubmitSellerReport);
+  bindEvent(elements.btnPrintCertificate, "click", () => {
+    if (typeof window.print === "function") {
+      window.print();
+    }
+  });
 
   // Inisialisasi awal
   if (loaded.recoveredFromCorruption) {

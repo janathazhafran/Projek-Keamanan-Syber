@@ -1,21 +1,32 @@
 /**
  * @fileoverview Adapter penyimpanan persisten VeriSeal di `localStorage` beserta
- * fitur Export/Import JSON dan pemulihan defensif terhadap storage korup (SYS-07).
- * Menyimpan konfigurasi kunci brand aktif, katalog produk, token klaim anti-kloning,
- * dan riwayat pengecekan pembeli.
+ * fitur Export/Import JSON, Smart Pre-Seeding, dan pemulihan defensif terhadap storage korup.
+ * Menyimpan kunci brand aktif, katalog produk + status revoked + lifecycle trail,
+ * token klaim, log insiden pemalsuan, dan koleksi barang asli pembeli.
  */
 
 import { CIPHER_MODES, DEFAULT_KEYS } from "../crypto/cipherFactory.js";
+import { seedInitialRegistry } from "./productService.js";
 
 export const REGISTRY_STORAGE_KEY = "veriseal_registry_state_v1";
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 /**
- * Membentuk state default bersih saat aplikasi pertama dibuka atau direset.
+ * Membentuk state registry default (dengan Smart Pre-Seeding 3 produk awal secara default).
  *
+ * @param {{ withSeed?: boolean }} [options] Opsi pengisian data awal.
  * @returns {object} State awal registry.
  */
-export function createDefaultRegistryState() {
+export function createDefaultRegistryState({ withSeed = true } = {}) {
+  if (withSeed) {
+    const seeded = seedInitialRegistry(DEFAULT_KEYS[CIPHER_MODES.DYNAMIC_SUB]);
+    return {
+      version: SCHEMA_VERSION,
+      updatedAt: Date.now(),
+      ...seeded
+    };
+  }
+
   return {
     version: SCHEMA_VERSION,
     updatedAt: Date.now(),
@@ -23,6 +34,8 @@ export function createDefaultRegistryState() {
     activeBrandKey: DEFAULT_KEYS[CIPHER_MODES.DYNAMIC_SUB],
     products: [],
     claimedTokens: [],
+    buyerCollections: {},
+    securityIncidents: [],
     verificationHistory: []
   };
 }
@@ -53,16 +66,24 @@ export function saveRegistryState(state, storage = getDefaultStorage()) {
 }
 
 /**
- * Memuat state registry dari `localStorage` dan memulihkan state aman jika korup (SYS-07).
+ * Memuat state registry dari `localStorage`. Jika kunjungan pertama (kosong), menjalankan
+ * Smart Pre-Seeding 3 produk awal lalu menyimpannya; jika korup, memulihkan ke state aman.
  *
  * @param {Storage} [storage] Implementasi Storage.
- * @returns {{ ok: boolean, state: object, recoveredFromCorruption: boolean, reason?: string }} Hasil pembacaan.
+ * @returns {{
+ *   ok: boolean,
+ *   state: object,
+ *   seededInitial: boolean,
+ *   recoveredFromCorruption: boolean,
+ *   reason?: string
+ * }} Hasil pembacaan.
  */
 export function loadRegistryState(storage = getDefaultStorage()) {
   if (!storage) {
     return {
       ok: false,
-      state: createDefaultRegistryState(),
+      state: createDefaultRegistryState({ withSeed: true }),
+      seededInitial: true,
       recoveredFromCorruption: false,
       reason: "localStorage tidak tersedia."
     };
@@ -71,9 +92,12 @@ export function loadRegistryState(storage = getDefaultStorage()) {
   try {
     const raw = storage.getItem(REGISTRY_STORAGE_KEY);
     if (!raw) {
+      const seededState = createDefaultRegistryState({ withSeed: true });
+      saveRegistryState(seededState, storage);
       return {
         ok: true,
-        state: createDefaultRegistryState(),
+        state: seededState,
+        seededInitial: true,
         recoveredFromCorruption: false
       };
     }
@@ -81,9 +105,12 @@ export function loadRegistryState(storage = getDefaultStorage()) {
     const parsed = JSON.parse(raw);
     if (!isValidRegistryObject(parsed)) {
       storage.removeItem(REGISTRY_STORAGE_KEY);
+      const recoveredState = createDefaultRegistryState({ withSeed: true });
+      saveRegistryState(recoveredState, storage);
       return {
         ok: false,
-        state: createDefaultRegistryState(),
+        state: recoveredState,
+        seededInitial: true,
         recoveredFromCorruption: true,
         reason: "Struktur data localStorage korup dan dipulihkan ke state awal yang aman."
       };
@@ -92,6 +119,7 @@ export function loadRegistryState(storage = getDefaultStorage()) {
     return {
       ok: true,
       state: sanitizeRegistryState(parsed),
+      seededInitial: false,
       recoveredFromCorruption: false
     };
   } catch {
@@ -100,9 +128,12 @@ export function loadRegistryState(storage = getDefaultStorage()) {
     } catch {
       // Abaikan error sekunder saat pembersihan.
     }
+    const recoveredState = createDefaultRegistryState({ withSeed: true });
+    saveRegistryState(recoveredState, storage);
     return {
       ok: false,
-      state: createDefaultRegistryState(),
+      state: recoveredState,
+      seededInitial: true,
       recoveredFromCorruption: true,
       reason: "Data JSON di localStorage rusak (corrupted storage) dan otomatis dipulihkan."
     };
@@ -110,23 +141,26 @@ export function loadRegistryState(storage = getDefaultStorage()) {
 }
 
 /**
- * Menghapus seluruh isi registry dari `localStorage`.
+ * Menghapus seluruh isi registry di `localStorage` dan melakukan pre-seeding ulang 3 produk contoh.
  *
  * @param {Storage} [storage] Implementasi Storage.
- * @returns {{ ok: boolean, reason?: string }} Status penghapusan.
+ * @returns {{ ok: boolean, state: object, reason?: string }} State hasil reset.
  */
-export function clearRegistryState(storage = getDefaultStorage()) {
+export function resetRegistryToSeed(storage = getDefaultStorage()) {
+  const seededState = createDefaultRegistryState({ withSeed: true });
   if (!storage) {
-    return { ok: false, reason: "localStorage tidak tersedia." };
+    return { ok: false, state: seededState, reason: "localStorage tidak tersedia." };
   }
 
   try {
     storage.removeItem(REGISTRY_STORAGE_KEY);
-    return { ok: true };
+    saveRegistryState(seededState, storage);
+    return { ok: true, state: seededState };
   } catch (error) {
     return {
       ok: false,
-      reason: `Gagal menghapus storage: ${error instanceof Error ? error.message : String(error)}`
+      state: seededState,
+      reason: `Gagal mereset storage: ${error instanceof Error ? error.message : String(error)}`
     };
   }
 }
@@ -227,13 +261,23 @@ function sanitizeRegistryState(raw) {
       ? raw.activeBrandKey
       : DEFAULT_KEYS[activeAlgorithm];
 
-  const products = Array.isArray(raw?.products) ? raw.products.filter(isValidProductRecord) : [];
+  const products = Array.isArray(raw?.products)
+    ? raw.products.filter(isValidProductRecord).map(normalizeProductRecord)
+    : [];
+
   const claimedTokens = Array.isArray(raw?.claimedTokens)
     ? raw.claimedTokens.filter(isValidClaimedTokenRecord)
     : [];
+
   const verificationHistory = Array.isArray(raw?.verificationHistory)
     ? raw.verificationHistory.filter(isValidVerificationHistoryRecord)
     : [];
+
+  const securityIncidents = Array.isArray(raw?.securityIncidents)
+    ? raw.securityIncidents.filter(isValidIncidentRecord).map(normalizeIncidentRecord)
+    : [];
+
+  const buyerCollections = sanitizeBuyerCollections(raw?.buyerCollections);
 
   return {
     version: SCHEMA_VERSION,
@@ -242,8 +286,76 @@ function sanitizeRegistryState(raw) {
     activeBrandKey,
     products,
     claimedTokens,
+    buyerCollections,
+    securityIncidents,
     verificationHistory
   };
+}
+
+function normalizeProductRecord(item) {
+  const history = Array.isArray(item.history)
+    ? item.history.filter(
+        (ev) =>
+          ev &&
+          typeof ev === "object" &&
+          typeof ev.event === "string" &&
+          typeof ev.timestamp === "number"
+      )
+    : [];
+
+  return {
+    ...item,
+    revoked: Boolean(item.revoked),
+    revokedReason: typeof item.revokedReason === "string" ? item.revokedReason : "",
+    history
+  };
+}
+
+function normalizeIncidentRecord(item) {
+  const hasReport =
+    item.sellerReport &&
+    typeof item.sellerReport === "object" &&
+    typeof item.sellerReport.storeName === "string";
+
+  return {
+    id: item.id,
+    timestamp: item.timestamp,
+    buyerAccount: typeof item.buyerAccount === "string" ? item.buyerAccount : "pembeli",
+    threatType: item.threatType,
+    productName: typeof item.productName === "string" ? item.productName : "-",
+    serial: typeof item.serial === "string" ? item.serial : "-",
+    codeSnippet: typeof item.codeSnippet === "string" ? item.codeSnippet : "",
+    sellerReport: hasReport
+      ? {
+          storeName: item.sellerReport.storeName,
+          note: typeof item.sellerReport.note === "string" ? item.sellerReport.note : "-",
+          submittedAt: Number.isFinite(item.sellerReport.submittedAt)
+            ? item.sellerReport.submittedAt
+            : item.timestamp
+        }
+      : null
+  };
+}
+
+function sanitizeBuyerCollections(rawCollections) {
+  if (!rawCollections || typeof rawCollections !== "object" || Array.isArray(rawCollections)) {
+    return {};
+  }
+
+  const sanitized = {};
+  for (const [account, items] of Object.entries(rawCollections)) {
+    if (Array.isArray(items)) {
+      sanitized[account] = items.filter(
+        (entry) =>
+          entry &&
+          typeof entry === "object" &&
+          typeof entry.name === "string" &&
+          typeof entry.serial === "string" &&
+          typeof entry.claimedAt === "number"
+      );
+    }
+  }
+  return sanitized;
 }
 
 function isValidProductRecord(item) {
@@ -281,6 +393,16 @@ function isValidVerificationHistoryRecord(item) {
     typeof item.status === "string" &&
     typeof item.summary === "string" &&
     typeof item.checkedAt === "number"
+  );
+}
+
+function isValidIncidentRecord(item) {
+  return (
+    item !== null &&
+    typeof item === "object" &&
+    typeof item.id === "string" &&
+    typeof item.threatType === "string" &&
+    typeof item.timestamp === "number"
   );
 }
 

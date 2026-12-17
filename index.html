@@ -12,7 +12,7 @@
 
 <body class="app-body">
   <!-- HEADER NAVIGASI GLOBAL (TAMPIL SETELAH LOGIN) -->
-  <header class="global-header is-hidden" data-js="global-header">
+  <header class="global-header is-hidden no-print" data-js="global-header">
     <div class="global-header__inner">
       <div class="global-header__left">
         <span class="brand-mark brand-mark--sm" aria-hidden="true">
@@ -28,7 +28,6 @@
         <span class="status-badge status-badge--info" data-js="header-role-badge">Peran</span>
       </div>
       <div class="global-header__right">
-        <span class="header-cipher-pill mono" data-js="header-cipher-status">Mode aktif</span>
         <button type="button" class="btn btn--secondary btn--sm" data-js="btn-logout">
           Logout / Ganti Akun
         </button>
@@ -38,7 +37,7 @@
 
   <main class="app-main">
     <!-- VIEW 1: GERBANG LOGIN -->
-    <section class="login-screen" data-js="view-login" aria-labelledby="login-heading">
+    <section class="login-screen no-print" data-js="view-login" aria-labelledby="login-heading">
       <div class="login-card">
         <div class="login-card__head">
           <div class="login-brand-row">
@@ -100,7 +99,7 @@
     </section>
 
     <!-- VIEW 2: WORKSPACE ADMIN PABRIK -->
-    <section class="workspace-container is-hidden" data-js="view-admin" aria-label="Workspace Admin ">
+    <section class="workspace-container is-hidden no-print" data-js="view-admin" aria-label="Workspace Admin ">
       <div class="workspace-topbar">
         <div>
           <h1 class="page-title">
@@ -147,7 +146,7 @@
                   class="roll-digit__track"
                   style="--roll-steps:3"><span>0</span><span>1</span><span>2</span><span>3</span></span></span>
             </span>
-            <span>Lab Uji Serangan</span>
+            <span>Audit Keamanan Cipher (Internal QA)</span>
           </button>
         </nav>
       </div>
@@ -283,16 +282,51 @@
         </div>
       </div>
 
-      <!-- TAB 2: KATALOG & ENCRYPTED STORAGE -->
+      <!-- TAB 2: KATALOG, INSIDEN & ENCRYPTED STORAGE -->
       <div class="tab-panel is-hidden" data-js="tab-panel-catalog">
         <div class="stack-gap">
+          <!-- 4 Counter Operasional Real-Time -->
+          <div class="stats-grid-4">
+            <div class="stat-card" style="--card-i:0">
+              <span class="stat-card__label">Total Produk Terdaftar</span>
+              <strong class="stat-card__value mono" data-js="stat-total-products">0</strong>
+            </div>
+            <div class="stat-card" style="--card-i:1">
+              <span class="stat-card__label">Produk Terklaim</span>
+              <strong class="stat-card__value mono" data-js="stat-claimed-products">0</strong>
+            </div>
+            <div class="stat-card" style="--card-i:2">
+              <span class="stat-card__label">Tag Dicabut (Revoked)</span>
+              <strong class="stat-card__value mono" data-js="stat-revoked-products">0</strong>
+            </div>
+            <div class="stat-card" style="--card-i:3">
+              <span class="stat-card__label">Insiden Pemalsuan</span>
+              <strong class="stat-card__value mono" data-js="stat-total-incidents">0</strong>
+            </div>
+          </div>
+
           <div class="surface-card" style="--card-i:0">
             <div class="inline-between">
               <div>
                 <h2>Katalog Produk Terdaftar</h2>
-                <p class="helper-note">Status klaim diperbarui otomatis saat Pembeli memverifikasi tag produk.</p>
+                <p class="helper-note">Pantau status klaim, jejak siklus hidup produk, dan kendali penarikan tag (Revoke).</p>
               </div>
               <span class="status-badge status-badge--info" data-js="catalog-count-badge">0 Produk</span>
+            </div>
+
+            <!-- Pencarian & Filter Katalog -->
+            <div class="filter-toolbar">
+              <input id="catalog-search-input" type="search" class="field-input"
+                placeholder="Cari nama produk, nomor seri, atau batch..." aria-label="Cari katalog produk"
+                data-js="catalog-search-input">
+              <select id="catalog-category-filter" class="field-input filter-select"
+                aria-label="Filter kategori produk" data-js="catalog-category-filter">
+                <option value="ALL" selected>Semua Kategori</option>
+                <option value="Sepatu">Sepatu</option>
+                <option value="Tas">Tas</option>
+                <option value="Jam Tangan">Jam Tangan</option>
+                <option value="Aksesori">Aksesori</option>
+              </select>
             </div>
 
             <div class="table-wrapper">
@@ -300,7 +334,7 @@
                 <thead>
                   <tr>
                     <th>Nomor Seri</th>
-                    <th>Produk</th>
+                    <th>Produk &amp; Riwayat</th>
                     <th>Mode Cipher</th>
                     <th>Cuplikan Kode</th>
                     <th>Status</th>
@@ -312,7 +346,16 @@
             </div>
           </div>
 
+          <!-- Log Insiden Pemalsuan & Laporan Pembeli -->
           <div class="surface-card" style="--card-i:1">
+            <div>
+              <h2>Log Insiden Pemalsuan &amp; Laporan Pembeli</h2>
+              <p class="helper-note">Mencatat otomatis percobaan kloning, manipulasi kode, kunci ilegal, serta verifikasi tag dicabut.</p>
+            </div>
+            <div class="incident-list" data-js="incident-log-list" aria-live="polite"></div>
+          </div>
+
+          <div class="surface-card" style="--card-i:2">
             <div class="inline-between">
               <div>
                 <h2>Encrypted Storage Inspector</h2>
@@ -440,7 +483,7 @@
     <!-- VIEW 3: PORTAL PEMBELI / VERIFIER -->
     <section class="buyer-screen is-hidden" data-js="view-buyer" aria-labelledby="buyer-heading">
       <div class="buyer-container">
-        <div class="buyer-intro">
+        <div class="buyer-intro no-print">
           <h1 id="buyer-heading" class="page-title">
             <span class="word-stagger" style="--w:0">Portal</span>
             <span class="word-stagger" style="--w:1">Verifikasi</span>
@@ -466,7 +509,7 @@
           </p>
         </div>
 
-        <div class="surface-card" style="--card-i:0">
+        <div class="surface-card no-print" style="--card-i:0">
           <div class="field-group">
             <label class="field-label" for="buyer-code-input">Kode Label Tag QR</label>
             <textarea id="buyer-code-input" class="field-input mono code-textarea" rows="4"
@@ -503,11 +546,16 @@
           </details>
         </div>
 
-        <!-- Kartu Sertifikat Hasil Verifikasi -->
+        <!-- Kartu Sertifikat Hasil Verifikasi (Area Cetak Utama) -->
         <article class="certificate-card certificate-card--idle" style="--card-i:1" data-js="buyer-cert-card"
           aria-live="polite">
           <div class="certificate-card__top">
-            <span class="status-badge status-badge--neutral" data-js="buyer-cert-badge">MENUNGGU KODE</span>
+            <div class="inline-between certificate-card__header-row">
+              <span class="status-badge status-badge--neutral" data-js="buyer-cert-badge">MENUNGGU KODE</span>
+              <button type="button" class="btn btn--secondary btn--sm is-hidden no-print" data-js="btn-print-certificate">
+                Cetak / Simpan PDF Sertifikat
+              </button>
+            </div>
             <h2 class="certificate-title" data-js="buyer-cert-title">Siap Memverifikasi Produk</h2>
             <p class="certificate-reason" data-js="buyer-cert-reason">
               Tempelkan kode label tag (DYN::, VIG::, atau CSR::) lalu klik Verifikasi Keaslian.
@@ -517,8 +565,40 @@
           <p class="certificate-note is-hidden" data-js="buyer-cert-note"></p>
         </article>
 
+        <!-- Form Laporkan Penjual (Tampil saat status ancaman pemalsuan/kloning/revoked) -->
+        <div class="surface-card is-hidden no-print" style="--card-i:2" data-js="seller-report-box">
+          <div>
+            <h2>Laporkan Penjual ke Produsen</h2>
+            <p class="helper-note">Laporkan nama toko atau tautan penjual agar Admin Pabrik dapat menindaklanjuti indikasi pemalsuan.</p>
+          </div>
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label class="field-label" for="seller-store-input">Nama Toko / Marketplace</label>
+              <input id="seller-store-input" class="field-input" type="text"
+                placeholder="Contoh: Toko Luxury Murah ID" data-js="seller-store-input">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="seller-note-input">Catatan Pembelian</label>
+              <input id="seller-note-input" class="field-input" type="text"
+                placeholder="Contoh: Diklaim barang baru segel" data-js="seller-note-input">
+            </div>
+          </div>
+          <div class="inline-between">
+            <button type="button" class="btn btn--primary btn--sm" data-js="btn-submit-seller-report">
+              Kirim Laporan Penjual
+            </button>
+            <p class="validation-msg validation-msg--ok" data-js="seller-report-feedback" aria-live="polite"></p>
+          </div>
+        </div>
+
+        <!-- Koleksi Barang Asli Saya -->
+        <div class="surface-card no-print" style="--card-i:2">
+          <h2>Koleksi Barang Asli Saya</h2>
+          <div class="collection-list" data-js="buyer-collection-list"></div>
+        </div>
+
         <!-- Riwayat Pengecekan -->
-        <div class="surface-card" style="--card-i:2">
+        <div class="surface-card no-print" style="--card-i:3">
           <h2>Riwayat Pengecekan Sesi Ini</h2>
           <div class="history-list" data-js="buyer-history-list"></div>
         </div>
